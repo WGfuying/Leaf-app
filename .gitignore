@@ -34,3 +34,7 @@ out/
 .tmp-work/
 .DS_Store
 Thumbs.db
+
+# 桌面构建中间产物
+desktop/LeafDesktop/bin/
+desktop/LeafDesktop/obj/

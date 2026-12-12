@@ -1,0 +1,3577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#f5f3ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Leaf">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="msapplication-tap-highlight" content="no">
+<title>Leaf.</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="leaf-icon.png?v=2" type="image/png">
+<link rel="apple-touch-icon" href="leaf-icon.png?v=2">
+<style>
+  :root{
+    /* 配色：暖米纸底 + 保留青色（作者 2026-11-09 拍板）；表面随高度逐级提亮 */
+    --paper:#f5f3ee; --surface:#fcfaf6; --surface-2:#fffdfa;
+    --ink:#1f1f1f; --cyan:#2f9e9e; --cyan-soft:#a7dbdb;
+    --line:rgba(48,44,36,0.12); --muted:#8b887f; --paper-2:#ebe7dd;
+    --sb:rgba(48,44,36,0.16); --sb-hover:rgba(48,44,36,0.34);   /* 滚动条：静止淡、悬停显 */
+    --tag-bg:rgba(47,158,158,0.10); --tag-text:#2f9e9e;
+    /* 纸张质感（作者 2026-11-09 21:16 改）：尽量避免圆角，只留 1–3px 纸边倒角 */
+    --r-xs:1px; --r-sm:2px; --r-md:2px; --r-lg:2px; --r-xl:3px; --r-pill:2px;
+    --card-radius:var(--r-lg);
+    /* 纸张层次（本轮）：一张纸浮在底层纸之上，两者之间留一道「空隙」。
+       光从上方来，只投下【一个】连续、边缘柔和的阴影：单层 box-shadow，
+       offset=空隙高度，blur=半影扩散，负 spread 收边。层级越高 = 空隙越大、
+       投影越散越淡。禁止逗号叠多层、禁止 0 Xpx 0 硬边伪造「下层纸」，
+       FAB / 侧栏 / 设置页均只引用这一组单层值。 */
+    --elev-0:none;
+    --elev-1:0 2px 6px -2px rgba(58,52,40,0.14);
+    --elev-2:0 5px 12px -3px rgba(58,52,40,0.16);
+    --elev-3:0 10px 22px -6px rgba(58,52,40,0.18);
+    /* 抽屉专用：侧向阴影，纯向下的 elev-3 贴在屏幕左缘看不出"纸从边上压过来" */
+    --drawer-shadow:18px 0 48px -16px rgba(26,24,20,0.55), 0 0 0 1px rgba(48,44,36,0.06);
+    --elev-4:0 16px 34px -10px rgba(58,52,40,0.20);
+    --card-shadow:var(--elev-1);
+    /* 非线性动效：standard 状态 / emphasized 入场 / 轻微回弹（作者要求减弱幅度） */
+    --ease-std:cubic-bezier(.2,0,0,1);
+    --ease-emp:cubic-bezier(.2,0,0,1);
+    --ease-out:cubic-bezier(.3,0,.8,1);   /* 单调减速；原 .15 会让退场末段暴冲回拉 */
+    --ease-spring:cubic-bezier(.22,1.06,.36,1);   /* 过冲由 1.4 降到 1.06，不再过度 */
+    --d1:.13s; --d2:.24s; --d3:.38s; --d4:.52s;
+    /* 滚动条：停手多久后开始淡出；显隐同一条曲线、同一个时长 */
+    --sb-hold:900ms;
+    --sb-fade:340ms;
+    --ease-soft:cubic-bezier(.33,0,.2,1);   /* 长尾减速：适合"缓缓显形/隐去"这类无外力动画 */
+
+    /* ===== 弹出式面板 · 统一景深参数（全站唯一来源，改这里即三端同步） =====
+       命名约定：--lp-* = layer panel。
+         · 时长  --lp-in / --lp-out：入场略长、出场更短 —— 进场要"化开"，退场要"收回"；
+         · 曲线  --lp-ease：进出场共用同一条；它只作用在一个进度 p 上，所有幅度
+                 （模糊 / 位移 / 缩放 / 透视 / 透明度）都是 p 的一次函数，
+                 所以不可能出现"先糊后移"的错拍；
+         · 幅度  --lp-blur / --lp-shift / --lp-scale / --lp-rot / --lp-persp / --lp-page-blur；
+         · 分档  大面板（sheet / 抽屉）用完整幅度，小面板（气泡 / 输入坞）用 -sm 档，
+                 背景层（scrim 后面的页面）单独一个 --lp-page-blur。 */
+    --lp-in:420ms;
+    --lp-out:320ms;     /* 退场略长：面板全程可见地淡出 + 模糊同步升起，景深才看得完整 */
+    --lp-in-sm:320ms;   /* 小面板（气泡 / 输入坞）：体量小，同一曲线但走得更快 */
+    --lp-out-sm:220ms;
+    --lp-ease:cubic-bezier(.22,.61,.24,1);
+    --lp-blur:12px;
+    --lp-blur-sm:6px;
+    --lp-blur-xs:4px;   /* 最小体量（toast / 气泡内提示）：再糊就看不清字了 */
+    --lp-page-blur:6px;
+    /* 【原地对焦式】弹出层去掉位移推动(看着硬)，只留轻微缩放 + 模糊对焦：
+       shift/rot 归零 → 四向关键帧的 translate3d/rotateX/Y 全部失效；
+       scale .975 保留(原地轻微放大)，blur 与时长曲线全保留。
+       侧栏抽屉的 translateX 滑入不走这些变量，是独立手感、不受影响。 */
+    --lp-scale:.975;
+    --lp-shift:0px;
+    --lp-rot:0deg;
+    --lp-persp:1200px;
+    --lp-dim:.30;
+    --header-h:48px;
+    --dock-h:190px;   /* 由 syncDockPadding() 按展开面板实际高度动态更新 */
+    --dock-bg:var(--surface-2); --dock-blur-bg:var(--surface-2);  /* 不透明纸片，不再高斯模糊 */
+    --dock-shadow:var(--elev-3);
+  }
+  /* ---------- 暗色配色：保持文青暖调（墨绿点缀），深而不刺眼 ---------- */
+  [data-theme="dark"]{
+    --paper:#16191c; --surface:#1e2227; --surface-2:#252b31; --ink:#e7ebec; --cyan:#3fbdbd; --cyan-soft:#2a6b6b;
+    --line:rgba(255,255,255,0.10); --muted:#8f989d; --paper-2:#1e242a;
+    --sb:rgba(255,255,255,0.14); --sb-hover:rgba(255,255,255,0.30);
+    --tag-bg:rgba(63,189,189,0.14); --tag-text:#5fd0d0;
+    --elev-0:none;
+    --elev-1:0 2px 6px -2px rgba(0,0,0,0.44);
+    --elev-2:0 5px 12px -3px rgba(0,0,0,0.50);
+    --elev-3:0 10px 22px -6px rgba(0,0,0,0.56);
+    --drawer-shadow:18px 0 48px -16px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.07);
+    --elev-4:0 16px 34px -10px rgba(0,0,0,0.62);
+    --card-shadow:var(--elev-1);
+    --dock-bg:var(--surface-2); --dock-blur-bg:var(--surface-2);
+    --dock-shadow:var(--elev-3);
+  }
+  /* 跟随系统：未手动指定浅色时，系统暗色自动生效 */
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --paper:#16191c; --surface:#1e2227; --surface-2:#252b31; --ink:#e7ebec; --cyan:#3fbdbd; --cyan-soft:#2a6b6b;
+        --line:rgba(255,255,255,0.10); --muted:#8f989d; --paper-2:#1e242a;
+    --sb:rgba(255,255,255,0.14); --sb-hover:rgba(255,255,255,0.30);
+        --tag-bg:rgba(63,189,189,0.14); --tag-text:#5fd0d0;
+        --elev-0:none;
+        --elev-1:0 2px 6px -2px rgba(0,0,0,0.44);
+        --elev-2:0 5px 12px -3px rgba(0,0,0,0.50);
+        --elev-3:0 10px 22px -6px rgba(0,0,0,0.56);
+    --drawer-shadow:18px 0 48px -16px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.07);
+        --elev-4:0 16px 34px -10px rgba(0,0,0,0.62);
+        --card-shadow:var(--elev-1);
+        --dock-bg:var(--surface-2); --dock-blur-bg:var(--surface-2);
+        --dock-shadow:var(--elev-3);
+    }
+  }
+  /* 暗色下名言遮罩由白改深，避免刺眼 */
+  [data-theme="dark"] .yiyan-mask{ background:rgba(0,0,0,0.50); }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:-apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",system-ui,sans-serif;
+    font-size:16px; line-height:1.7; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+    -webkit-text-size-adjust:100%;
+    touch-action:pan-x pan-y; overscroll-behavior:none;
+  }
+  .serif{font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif}
+  ::selection{background:rgba(47,158,158,0.22)}
+
+  /* ===== MD1 窗口 / 层级规格表（唯一权威，改层级必须同步改这里） =====
+     | 窗口          | 尺寸/布局                          | z-index | 层级语义        |
+     | 内容流 stream | flex:1，padding 限宽               | 0       | 底层纸          |
+     | 卡片 card     | 流内块，max-width 随断点            | 0       | 贴在底层纸上    |
+     | 侧栏 sidebar  | 桌面 220/268px 常驻；手机 78%/≤300px 抽屉 | 60/100 | nav drawer 16dp |
+     | 顶栏 header   | 高 48px                            | 70      | app bar         |
+     | FAB           | 56×56 圆形，底部居中               | 80      | FAB 6dp         |
+     | 输入面板 dock | 手机 left/right 12px，贴底          | 60      | 临时纸片        |
+     | 编辑器(停用)  | 90vh 上滑                          | 200/195 | —               |
+     | 弹窗 mask     | 全屏 scrim，面板靠右               | 210     | dialog 24dp     |
+     | 一言彩蛋      | 全屏模糊                           | 230     | 顶层            |
+     | toast         | 底部居中，自动消失                  | 240     | snackbar        |
+     所有弹窗共用 .open / .closing 两个状态类与同一组动效 token。 */
+  .app{display:flex; height:100vh; height:100dvh; position:relative}
+
+  /* ===== 图标系统 ===== */
+  .icon{ display:inline-flex; align-items:center; justify-content:center; flex-shrink:0 }
+  .icon svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .icon-sm svg{ width:15px; height:15px }
+
+  /* ---------- 顶部导航栏 ---------- */
+  .app-header{
+    position:absolute; top:0; left:0; right:0; z-index:70;
+    height:var(--header-h);
+    display:flex; align-items:center; gap:8px;
+    padding:0 14px; background:var(--paper);
+  }
+  .header-hamburger{
+    width:36px; height:36px; padding:0; border:none; background:transparent;
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+    border-radius:var(--r-sm); color:var(--ink); transition:background .15s;
+    flex-shrink:0;
+  }
+  .header-hamburger:active{ background:var(--paper-2) }
+  .header-logo{
+    font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif;
+    font-size:19px; font-weight:700; color:var(--ink); letter-spacing:-0.5px;
+    cursor:pointer; user-select:none; padding:2px 4px; flex-shrink:0;
+    transition:opacity .15s;
+  }
+  .header-logo:active{ opacity:.6 }
+  .header-logo .dot{ color:var(--cyan) }
+  .header-spacer{ flex:1 }
+  .header-search{
+    width:36px; height:36px; padding:0; border:none; background:transparent;
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+    border-radius:var(--r-sm); color:var(--muted); transition:color .15s, background .15s;
+    flex-shrink:0;
+  }
+  .header-search:active{ color:var(--ink); background:var(--paper-2) }
+
+  /* ---------- 侧边栏 ---------- */
+  .sidebar{
+    width:268px; flex:0 0 268px; background:var(--paper);
+    border-right:1px solid var(--line);
+    display:flex; flex-direction:column; padding:18px 14px; gap:8px;
+    overflow-y:auto; z-index:60; position:relative;
+    -webkit-overflow-scrolling:touch;
+  }
+  /* 侧栏 header：logo + 设置按钮（右上角） */
+  .sidebar-header{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:4px;
+  }
+  .sidebar-logo{
+    display:flex; align-items:center; gap:8px; cursor:default; user-select:none;
+    padding:4px 0;
+  }
+  .sidebar-logo span{
+    font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif;
+    font-size:20px; font-weight:700; color:var(--ink); letter-spacing:-0.5px;
+  }
+  .sidebar-logo small{ font-size:11px; color:var(--muted); margin-left:4px }
+  .sidebar-logo .dot{ color:var(--cyan) }
+  /* 设置按钮：侧栏 header 右上角 */
+  .sidebar-settings-btn{
+    display:flex; align-items:center; gap:5px; padding:6px 10px;
+    border-radius:var(--r-sm); cursor:pointer; color:var(--muted);
+    transition:background .12s, color .12s; font-size:13px;
+    flex-shrink:0; white-space:nowrap;
+  }
+  .sidebar-settings-btn:active{ background:var(--paper-2); color:var(--ink) }
+  .sidebar-settings-btn svg{ width:16px; height:16px }
+
+  /* 侧栏底部：设置 + 关于 */
+  .sidebar-footer{
+    padding:10px 12px 18px; border-top:1px solid var(--line);
+    margin-top:auto; flex-shrink:0;
+  }
+  .sidebar-footer-item{
+    display:flex; align-items:center; gap:7px; padding:8px 10px;
+    border-radius:var(--r-sm); cursor:pointer; color:var(--muted); font-size:13px;
+    transition:background .12s, color .12s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sidebar-footer-item:active{ background:var(--paper-2); color:var(--ink) }
+  .sidebar-footer-item svg{ width:15px; height:15px; flex-shrink:0 }
+  .sidebar-footer-item.sidebar-about{
+    justify-content:center; font-size:11.5px; letter-spacing:.3px;
+    color:var(--muted); font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif;
+  }
+  .sidebar-footer-item.sidebar-about span{ opacity:.75 }
+
+  /* 顶栏不再收起（2026-11-10 方案 B，见交接文档）：
+     面板打开时顶栏留在原位、只随景深退到背景层（被 scrim 压暗 / 被 --sbp 推远），
+     不再 transform 出屏。旧规则 .app-header.hidden 已删除——它会让顶栏"消失"，
+     与"所有弹出面板都不收顶栏"的统一语义冲突，也打断了搜索浮层的锚点。 */
+
+  /* 侧栏搜索：真输入框，就地筛选（2026-11-10 二次修正）。
+     上一版把它做成「触发器」，点一下就在旁边弹出浮层——作者判定为「跳到另一个窗口」。
+     现在它就是输入框本身：键入即筛选右侧列表，不弹层、不改 view、不抢焦点；
+     顶栏图标那份浮层保留（Ctrl/⌘K 与图标共用一个 #searchPop），两处共享同一个 searchTerm。 */
+  .search-field{
+    display:flex; align-items:center; gap:8px; padding:7px 10px;
+    border:1px solid var(--line); border-radius:var(--r-md); background:var(--paper-2);
+    color:var(--muted); transition:border-color .15s, background .15s, color .15s;
+  }
+  .search-field > svg{ flex-shrink:0 }
+  .sf-input{
+    flex:1; min-width:0; border:0; background:transparent; outline:none; padding:0;
+    color:var(--ink); font:inherit; font-size:14px; line-height:1.6;
+  }
+  .sf-input::placeholder{ color:var(--muted) }
+  .sf-clear{
+    display:none; flex-shrink:0; border:0; background:none; cursor:pointer;
+    color:var(--muted); font-size:13px; line-height:1; padding:3px 4px; border-radius:var(--r-xs);
+  }
+  .sf-clear:hover{ color:var(--ink) }
+  .search-field.filled .sf-clear{ display:block }
+  .search-field.filled .sf-kbd{ display:none }
+  .search-field.filled, .search-field:focus-within{ color:var(--ink); border-color:var(--cyan-soft); background:var(--paper) }
+  /* 占位文案是完整一句「搜索 MEMO 和 #标签」，#标签 属于正文、不进右侧徽标区；
+     右端 Ctrl K 键帽独立且不参与收缩，文字再长也不会把快捷键提示顶掉。 */
+  .sf-kbd{
+    flex-shrink:0; font-size:10.5px; line-height:1; padding:2px 4px;
+    color:var(--muted); border:1px solid var(--line); border-radius:var(--r-xs);
+    white-space:nowrap;
+  }
+  /* Pad 档侧栏仅 220px：整句占位与键帽要同排放得下，单独收紧这一档的间距与占位字号。
+     只缩小 placeholder，用户真正键入的文字仍是 14px，聚焦时自然切换。 */
+  @media (min-width:821px) and (max-width:1199px){
+    .search-field{ gap:5px; padding:7px 8px }
+    .sf-input::placeholder{ font-size:11.5px; letter-spacing:-.2px }
+  }
+
+  /* ---------- 搜索浮层：锚在触发元素处、无遮罩、列表背后实时过滤 ----------
+     旧实现把 input 放进侧栏，顶栏图标只能 focus() 它并顺手开抽屉；手机抽屉自带全屏
+     .sidebar-mask（z-index:90 + pointer-events:auto），结果列表在 .stream 里被压在遮罩下：
+     页面变灰、结果看不清也点不动。现在三端共用同一个 popover，页面保持原样。 */
+  /* 气泡用 visibility + opacity 过渡而不是 display 切换：display 不能补间，
+     关闭时会"啪"地消失（旧版就是这样）。这里默认 visibility:hidden, 仍参与
+     offsetWidth/Height 测量（placeSearchPop 依赖它定位），关掉时用 transition 淡出。 */
+  .search-pop{
+    position:fixed; z-index:130; left:0; top:0;
+    width:min(420px, calc(100vw - 24px));
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md);
+    box-shadow:var(--elev-3); padding:8px;
+    visibility:hidden; pointer-events:none; opacity:0;
+    transform:scale(.97); filter:blur(var(--lp-blur-sm));
+    transform-origin:50% 0;
+    transition:opacity var(--lp-out-sm) var(--lp-ease), transform var(--lp-out-sm) var(--lp-ease),
+               filter var(--lp-out-sm) var(--lp-ease), visibility 0s linear var(--lp-out-sm);
+  }
+  .search-pop.open{
+    visibility:visible; pointer-events:auto; opacity:1; transform:none; filter:blur(0);
+    transition:opacity var(--lp-in-sm) var(--lp-ease), transform var(--lp-in-sm) var(--lp-ease),
+               filter var(--lp-in-sm) var(--lp-ease), visibility 0s;
+  }
+  .sp-row{
+    display:flex; align-items:center; gap:8px; padding:6px 9px;
+    background:var(--paper-2); border-radius:var(--r-sm); border:1px solid transparent;
+  }
+  .search-pop:focus-within .sp-row{ border-color:var(--cyan-soft); background:var(--paper) }
+  .sp-row > svg{ color:var(--muted); flex-shrink:0 }
+  .sp-input{
+    flex:1; min-width:0; border:0; background:transparent; outline:none; padding:2px 0;
+    color:var(--ink); font:inherit; font-size:15px;
+  }
+  .sp-input::placeholder{ color:var(--muted) }
+  .sp-clear{
+    display:none; flex-shrink:0; border:0; background:none; cursor:pointer;
+    color:var(--muted); font-size:14px; line-height:1; padding:4px 5px; border-radius:var(--r-xs);
+  }
+  .sp-clear.show{ display:block }
+  .sp-clear:hover{ background:var(--paper-2); color:var(--ink) }
+  .sp-hint{
+    display:flex; justify-content:space-between; gap:10px;
+    padding:7px 9px 1px; font-size:11.5px; color:var(--muted);
+  }
+  .header-search.active{ color:var(--cyan) }
+
+  /* 导航按钮 */
+  .nav-btn{
+    text-align:left; padding:9px 12px; border:none; border-radius:var(--r-md);
+    background:transparent; color:var(--ink); font-size:14px; cursor:pointer;
+    display:flex; align-items:center; gap:10px; transition:background .15s;
+  }
+  .nav-btn:active{ background:rgba(47,158,158,0.08) }
+
+  /* 全部 MEMO 主按钮 —— active 时高亮 */
+  .nav-primary{
+    background:var(--cyan); color:var(--paper); border-radius:var(--r-md);
+    padding:10px 14px; font-size:14.5px; font-weight:600;
+    display:flex; align-items:center; gap:10px; cursor:pointer;
+    border:none; width:100%; justify-content:flex-start; transition:opacity .15s;
+  }
+  .nav-primary:active{ opacity:.85 }
+  .nav-primary .icon svg{ stroke:var(--paper) }
+  /* 全部 MEMO 非活跃态：退回普通按钮样式 */
+  .nav-primary.inactive{
+    background:transparent; color:var(--ink);
+    font-weight:400;
+  }
+  .nav-primary.inactive .icon svg{ stroke:var(--cyan) }
+  .nav-primary.inactive:active{ background:rgba(47,158,158,0.08) }
+
+  /* 导航 active 状态（回收站等次要导航） */
+  .nav-active{
+    background:var(--tag-bg); color:var(--cyan);
+  }
+
+  /* 标签区域 */
+  .tag-section{ margin-top:10px }
+  .tag-header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:6px 4px 2px; font-size:12px; color:var(--muted); font-weight:500;
+    letter-spacing:.5px;
+  }
+  .tag-sort-label{ font-size:11px; color:var(--muted); opacity:.7 }
+  .tag-sort-group{ display:flex; align-items:center; gap:4px; cursor:pointer; padding:2px 4px; border-radius:var(--r-xs); -webkit-tap-highlight-color:transparent; transition:background .12s }
+  .tag-sort-group:active{ background:var(--paper-2) }
+  .tag-sort-group.active .tag-sort-label{ color:var(--cyan); opacity:1 }
+  .tag-sort-group.active .icon svg{ stroke:var(--cyan) }
+  /* 排序模式：标签项右侧显示上下箭头 */
+  .tag-item .tag-move{ display:none; margin-left:6px }
+  .sort-mode .tag-item .tag-move{ display:flex; align-items:center; gap:2px }
+  .tag-move button{ border:none; background:transparent; color:var(--muted); cursor:pointer; padding:3px 5px; border-radius:var(--r-xs); font-size:13px; line-height:1; -webkit-tap-highlight-color:transparent }
+  .tag-move button:active{ background:var(--paper-2); color:var(--ink) }
+  .sort-mode .tag-item{ cursor:default }
+  .tag-list{ list-style:none; padding:0; margin:0 }
+  .tag-item{
+    display:flex; align-items:center; gap:10px; padding:8px 10px;
+    border-radius:var(--r-sm); cursor:pointer; font-size:14px; color:var(--ink);
+    transition:background .12s;
+  }
+  .tag-item:active{ background:rgba(47,158,158,0.06) }
+  .tag-item.active{ background:var(--tag-bg); color:var(--cyan) }
+  .tag-dot{ width:8px; height:8px; border-radius:50%; background:var(--cyan-soft); flex-shrink:0 }
+  .tag-item.active .tag-dot{ background:var(--cyan) }
+  .tag-name{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .tag-count{ font-size:12px; color:var(--muted); flex-shrink:0 }
+
+  .sidebar .spacer{ flex:1 }
+
+  /* ---------- 卡片流 ---------- */
+  .stream{ flex:1; overflow-y:auto; padding:calc(var(--header-h) + 12px) clamp(14px,4vw,48px) 24px; background:var(--paper); -webkit-overflow-scrolling:touch }
+
+  /* ---------- 滚动条：统一为「滚动才出现」的浮层 ----------
+     原生滚动条做不到「默认隐藏 + 平滑淡入淡出」：Chromium 只认 ::-webkit-scrollbar
+     的静态样式，Gecko 只认 scrollbar-color / scrollbar-width，两家都不给滑块透明度
+     做动画；而一旦用 scrollbar-width:none 收起，内容宽度立刻变化 → 重排。
+     做法：原生滑块彻底透明（槽位照旧由 scrollbar-width:thin 占着，宽度与布局不变），
+     真正的滑块交给 #asb 这一颗浮层绘制；六个面板共用同一份延迟（--sb-hold）与
+     同一段时长（--d2），所以显隐节奏在三端、各面板之间完全一致。 */
+  .stream, .sidebar, .modal-body, .about-body, .review-body, .ed-preview{
+    scrollbar-width:thin; scrollbar-color:transparent transparent;
+  }
+  .stream::-webkit-scrollbar, .sidebar::-webkit-scrollbar, .modal-body::-webkit-scrollbar,
+  .about-body::-webkit-scrollbar, .review-body::-webkit-scrollbar, .ed-preview::-webkit-scrollbar{
+    width:11px; height:11px;
+  }
+  .stream::-webkit-scrollbar-thumb, .sidebar::-webkit-scrollbar-thumb, .modal-body::-webkit-scrollbar-thumb,
+  .about-body::-webkit-scrollbar-thumb, .review-body::-webkit-scrollbar-thumb, .ed-preview::-webkit-scrollbar-thumb,
+  .stream::-webkit-scrollbar-track, .sidebar::-webkit-scrollbar-track, .modal-body::-webkit-scrollbar-track,
+  .about-body::-webkit-scrollbar-track, .review-body::-webkit-scrollbar-track, .ed-preview::-webkit-scrollbar-track,
+  .stream::-webkit-scrollbar-corner, .sidebar::-webkit-scrollbar-corner, .modal-body::-webkit-scrollbar-corner{
+    background:transparent; border:none;
+  }
+
+  /* 统一滚动条（全站唯一实例）：6px 圆头，落在容器右侧的槽位里。
+     pointer-events 只在显示时打开；隐藏时完全不挡下方内容，也不参与布局。
+     显隐：340ms（--sb-fade，进出同长）+ 长尾曲线 + 2px 微位移。
+     旧版用 240ms 线性透明度，滑块像被"啪"一下掐掉；现在出场多给 100ms 让眼睛跟上，
+     位移只有 2px 且不参与布局，因此既更柔和，也不会让容器产生任何重排。 */
+  #asb{
+    position:fixed; z-index:214; width:6px; min-height:28px;
+    border-radius:99px; background:var(--sb);
+    opacity:0; pointer-events:none; transform:translateX(2px);
+    transition:opacity var(--sb-fade) var(--ease-soft), transform var(--sb-fade) var(--ease-soft),
+               background-color var(--d1) linear;
+  }
+  #asb::before{ content:''; position:absolute; top:0; bottom:0; left:-4px; right:-4px }  /* 拖拽热区 14px */
+  #asb.show{ opacity:1; pointer-events:auto; transform:none }
+  #asb.hot, #asb.drag{ background:var(--sb-hover) }
+
+  .empty{ text-align:center; color:var(--muted); margin-top:18vh; font-size:15px; line-height:2 }
+  .empty .big{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; font-size:20px; color:var(--ink) }
+
+  /* ---------- 卡片 ---------- */
+  .card{
+    background:var(--surface); border-radius:var(--card-radius);
+    margin-bottom:14px; cursor:pointer; position:relative;
+    overflow:hidden; border:1px solid var(--line);
+    box-shadow:var(--card-shadow);
+  }
+  .card.pinned{ border-left:3px solid var(--cyan) }
+  .card-face{ background:var(--surface); border-radius:var(--card-radius); padding:16px 18px; transition:transform .2s ease; will-change:transform; }
+  .card-face.swiping{ transition:none; }
+  .card.tint-pin{ background:var(--cyan-soft); }
+  .card.tint-del{ background:#fbeaea; }
+  /* 提示文案必须放在滑动后「露出的那一侧」：右滑 face 右移露左侧 → 文案在 left；
+     左滑 face 左移露右侧 → 文案在 right。写反就会被 card-face 完全盖住（回收站旧 bug）。
+     z-index:1 保证伪元素不被 card-face 的 will-change/transform 层叠上下文压住。 */
+  .card.tint-pin::before{ content:'置顶'; position:absolute; left:20px; top:50%; transform:translateY(-50%); z-index:1; color:var(--cyan); font-weight:600; font-size:14px; letter-spacing:1px; }
+  .card.pinned.tint-pin::before{ content:'取消置顶'; }
+  .card.tint-del::before{ content:'删除'; position:absolute; right:20px; top:50%; transform:translateY(-50%); z-index:1; color:#c0392b; font-weight:600; font-size:14px; letter-spacing:1px; }
+  /* 回收站与主页保持「右滑建设性、左滑破坏性」的方向语义：
+     右滑=恢复（露出左侧）/ 左滑=彻底删除（露出右侧）。 */
+  .card.trash.tint-purge{ background:#fbeaea; }
+  .card.trash.tint-restore{ background:var(--cyan-soft); }
+  .card.trash.tint-purge::before{ content:'彻底删除'; position:absolute; right:20px; top:50%; transform:translateY(-50%); z-index:1; color:#c0392b; font-weight:600; font-size:14px; letter-spacing:1px; }
+  .card.trash.tint-restore::before{ content:'恢复'; position:absolute; left:20px; top:50%; transform:translateY(-50%); z-index:1; color:var(--cyan); font-weight:600; font-size:14px; letter-spacing:1px; }
+  .card .meta{
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:11.5px; color:var(--muted); margin-bottom:8px;
+  }
+  .card .meta-time{ }
+  .card .meta-menu{
+    display:none;   /* 桌面：悬停已直接露出操作，三点是重复入口（旧版在此宽度下点了没反应） */
+    cursor:pointer; padding:2px 4px; border-radius:var(--r-xs);
+    color:var(--muted); border:0; background:none; font:inherit; align-items:center;
+  }
+  .card .meta-menu:active{ color:var(--ink); background:var(--paper-2) }
+  .card .tags{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px }
+  .card .tags .tag-pill{
+    font-size:12px; padding:2px 10px; border-radius:var(--r-pill);
+    background:var(--tag-bg); color:var(--tag-text); line-height:1.6;
+  }
+  .card .body{ color:var(--ink); max-height:220px; overflow:hidden; position:relative; font-size:14.5px; line-height:1.75 }
+  .card .body::after{
+    content:""; position:absolute; left:0; right:0; bottom:0;
+    height:40px; background:linear-gradient(transparent, var(--surface));
+    pointer-events:none;
+  }
+  .card .body.truncated::after{ content:'' }
+  .card .body.expanded{ max-height:none; overflow:visible }
+  .card .body.expanded::after{ content:'' }
+  .card .expand{
+    display:inline-block; font-size:13px; color:var(--cyan); margin-top:4px;
+    cursor:pointer; font-weight:500; border:0; background:none; font-family:inherit; padding:0;
+  }
+  /* 卡片操作：与时间同处一行，悬停淡入。不再占独立一行——避免 hover 时卡片突然长高
+     （旧实现 display:none → flex 会撑开约 34px，正文被顶下去），也去掉那根分隔线。 */
+  .card .meta-tools{ display:inline-flex; align-items:center; gap:10px; flex-shrink:0 }
+  .card .acts{ display:inline-flex; align-items:center; gap:6px; font-size:13px; white-space:nowrap;
+    opacity:0; pointer-events:none; transition:opacity .15s }
+  .card:hover .acts, .card:focus-within .acts, .card.show-menu .acts, .card.trash .acts{ opacity:1; pointer-events:auto }
+  .card .acts a, .card .acts button{
+    color:#5f5c55; cursor:pointer; text-decoration:none; border:0; background:none; font:inherit; font-size:13px;
+    padding:5px 8px; margin:-5px -4px; border-radius:6px; transition:background .15s, opacity .15s;
+  }
+  /* 与滑动手势露出的提示文案同色：置顶 / 恢复 = 青（tint-pin / tint-restore），
+     删除 / 彻底删除 = 警示红（tint-del / tint-purge）。点与滑两条路径的语义因此对齐。 */
+  .card .acts button[data-act="pin"], .card .acts button[data-act="restore"]{ color:var(--cyan); font-weight:600 }
+  .card .acts button[data-act="del"], .card .acts button[data-act="purge"]{ color:#c0392b }
+  .card .acts a:hover, .card .acts button:hover{ background:var(--paper-2) }
+  .card .acts a:active, .card .acts button:active{ opacity:.68 }
+
+  /* ---------- FAB（作者 2026-11-09 21:16 拍板复活，替换手机端常驻输入框） ----------
+     位置：屏幕底部水平居中 = MD2 center-docked FAB 变体，左右手拇指对称可达。
+     用 left:50% + 负 margin 居中，transform 完全留给动效，不与居中互相覆盖。 */
+  .fab{
+    position:fixed; left:50%; margin-left:-28px;
+    bottom:calc(24px + env(safe-area-inset-bottom, 0px)); z-index:80;
+    width:56px; height:56px; border-radius:50%;   /* 圆形是 FAB 的规范本体，唯一保留的圆 */
+    background:var(--cyan); color:#fff; border:none;
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+    box-shadow:var(--elev-2);
+    transition:transform var(--d2) var(--ease-spring), opacity var(--d2) var(--ease-std),
+               box-shadow var(--d2) var(--ease-std);
+    -webkit-tap-highlight-color:transparent;
+  }
+  .fab:active{ transform:scale(.94); box-shadow:var(--elev-1) }
+  .fab svg{ width:26px; height:26px; stroke:#fff; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round }
+  /* 侧栏打开 / 输入面板展开时让位：非线性淡出，不再生硬消失 */
+  .fab.hidden, body.dock-open .fab{
+    opacity:0; pointer-events:none; transform:translateY(10px) scale(.6);
+  }
+
+  /* ---------- 长 memo 的悬浮「收起」（作者 2026-11-10 指定，形制照 flomo 那颗圆钮） ----------
+     只在「已展开 + 卡片高度超过一屏」时出现：内容跨越多屏后，顶部那个「收起」文字
+     早已滚出视口，手指要一路划回去，所以给一颗固定在右下角、随手可按的圆钮。
+     位置避开居中的新建 FAB（那颗在底部正中），一个左手一个右手，不打架。 */
+  .card-collapse{
+    position:fixed; right:22px; bottom:calc(24px + env(safe-area-inset-bottom, 0px)); z-index:82;
+    width:44px; height:44px; border-radius:50%; border:none; cursor:pointer;
+    background:var(--cyan); color:#fff;
+    display:none; align-items:center; justify-content:center;
+    box-shadow:0 8px 20px -8px rgba(30,60,60,.5);
+    transition:transform var(--d2) var(--ease-spring), opacity var(--d2) var(--ease-std);
+    -webkit-tap-highlight-color:transparent;
+  }
+  .card-collapse.show{ display:flex; animation:ccIn var(--d2) var(--ease-spring) both }
+  .card-collapse:active{ transform:scale(.92) }
+  .card-collapse svg{ width:22px; height:22px; fill:none; stroke:#fff; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round }
+  @keyframes ccIn{ from{ opacity:0; transform:translateY(12px) scale(.7) } to{ opacity:1; transform:none } }
+
+  /* ---------- 编辑器（底部上滑面板，非全屏） ---------- */
+  .editor-mask{ position:fixed; top:0;right:0;bottom:0;left:0; background:rgba(0,0,0,.30); z-index:195; opacity:0; pointer-events:none; transition:opacity .25s }
+  .editor-mask.show{ opacity:1; pointer-events:auto }
+  .editor{
+    position:fixed; left:0; right:0; bottom:0; top:auto;
+    height:90vh; max-height:90vh;
+    background:var(--paper); z-index:200;
+    display:flex; flex-direction:column;
+    border-radius:var(--r-xl) var(--r-xl) 0 0;
+    box-shadow:var(--elev-4);
+    transform:translateY(100%); visibility:hidden;
+    transition:transform var(--d3) var(--ease-std), visibility 0s linear .3s;
+  }
+  .editor.open{ transform:translateY(0); visibility:visible; transition:transform var(--d3) var(--ease-std), visibility 0s }
+  .ed-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 14px; border-bottom:1px solid var(--line); background:var(--paper-2) }
+  .ed-grabber{ width:36px; height:4px; border-radius:2px; background:var(--muted); opacity:.4; margin:2px auto 4px; flex-basis:100%; flex-shrink:0; cursor:grab; }
+  .ed-close{
+    width:30px; height:30px; padding:0; border:none; background:transparent; color:var(--muted);
+    border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer;
+    flex-shrink:0; transition:color .15s, background .15s;
+  }
+  .ed-close:active{ background:rgba(0,0,0,.06); color:var(--ink) }
+  .ed-title{ flex:1 1 0%; min-width:80px; font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; font-size:15px; color:var(--cyan); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .ed-btn{ border:1px solid var(--line); background:var(--paper); color:var(--ink); padding:5px 13px; border-radius:var(--r-sm); cursor:pointer; font-size:13px; white-space:nowrap; display:flex; align-items:center; gap:5px }
+  .ed-btn.primary{ border-color:var(--cyan); color:var(--cyan) }
+  .ed-btn.primary:active{ background:var(--cyan); color:var(--paper) }
+  .ed-tools{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-basis:100% }
+  .ed-fmt{ display:flex; align-items:center; gap:4px }
+  .ed-fmt button{
+    min-width:34px; height:30px; padding:0 9px; border:1px solid var(--line);
+    background:var(--paper); color:var(--ink); border-radius:var(--r-sm); cursor:pointer;
+    font-size:13px; line-height:1; display:flex; align-items:center; justify-content:center;
+    -webkit-appearance:none; appearance:none;
+  }
+  .ed-fmt button:active{ background:var(--paper-2) }
+  .ed-fmt button b{ font-weight:700 }
+  .md-toggle{
+    display:flex; align-items:center; gap:5px; height:30px; padding:0 11px;
+    border:1px solid var(--line); background:var(--paper); color:var(--muted);
+    border-radius:var(--r-sm); cursor:pointer; font-size:12.5px; font-weight:600; letter-spacing:.5px;
+    -webkit-appearance:none; appearance:none; transition:all .15s;
+  }
+  .md-toggle svg{ color:var(--muted) }
+  .md-toggle.on{ color:var(--cyan); border-color:var(--cyan); background:rgba(47,158,158,0.10) }
+  .md-toggle.on svg{ color:var(--cyan) }
+  .ed-hint{ flex-basis:100%; text-align:right; font-size:11.5px; color:var(--muted); margin-top:-2px }
+  .ed-body{ flex:1; display:flex; overflow:hidden }
+  .ed-input{ flex:1; border:none; outline:none; resize:none; padding:24px clamp(16px,4vw,48px); background:var(--paper); color:var(--ink); font-size:15.5px; line-height:1.8; font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif; -webkit-appearance:none }
+  .ed-preview{ flex:1; overflow-y:auto; padding:24px clamp(16px,4vw,48px); border-left:1px solid var(--line); background:var(--paper); -webkit-overflow-scrolling:touch }
+  .mode-tab{ display:none }
+  .mode-tab button{ padding:8px 14px; border:1px solid var(--line); background:var(--paper); color:var(--muted); font-size:13px; cursor:pointer; border-radius:var(--r-sm) }
+  .mode-tab button.active{ color:var(--cyan); border-color:var(--cyan); background:rgba(47,158,158,0.10) }
+  .ed-input.hide, .ed-preview.hide{ display:none }
+
+  /* ---------- Markdown 渲染 ---------- */
+  .md h1,.md h2,.md h3,.md h4,.md h5,.md h6{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; font-weight:600; line-height:1.4; margin:.8em 0 .4em; color:var(--ink) }
+  .md h1{ font-size:1.7em } .md h2{ font-size:1.4em } .md h3{ font-size:1.2em }
+  .md p{ margin:.6em 0 }
+  .md a{ color:var(--cyan-soft); text-decoration:underline; text-underline-offset:2px }
+  .md code{ background:var(--paper-2); padding:.1em .4em; border-radius:var(--r-xs); font-size:.9em; font-family:Consolas,monospace }
+  .md pre{ background:var(--paper-2); padding:14px 16px; border-radius:var(--r-md); overflow-x:auto; margin:.7em 0; border:1px solid var(--line) }
+  .md pre code{ background:none; padding:0 }
+  .md blockquote{ border-left:3px solid var(--cyan-soft); padding:.2em 0 .2em 16px; color:var(--muted); margin:.7em 0 }
+  .md ul,.md ol{ margin:.6em 0; padding-left:1.4em }
+  .md li{ margin:.25em 0 }
+  .md hr{ border:none; border-top:1px solid var(--line); margin:1.2em 0 }
+  .md img{ max-width:100%; border-radius:var(--r-sm); margin:.5em 0 }
+  .md table{ border-collapse:collapse; margin:.7em 0; font-size:.95em; width:100% }
+  .md th,.md td{ border:1px solid var(--line); padding:7px 11px; text-align:left }
+  .md th{ background:var(--paper-2); color:var(--cyan) }
+  .md ul.task-list{ list-style:none; padding-left:0 }
+  .md ul.task-list li.task{ display:flex; align-items:flex-start; gap:8px }
+  .md ul.task-list li.task input{ margin-top:.4em }
+
+  /* ---------- 弹窗 ---------- */
+  /* 方向跟随触发元素：面板不再写死从右侧浮现，而是按触发元素在视口中最靠近的
+     边缘（左/右/上/下）决定锚点与滑入方向（见 JS openLayer → anchorFor）。
+     · 侧栏里的设置 / 每日一叶 / 关于 触发点都在左侧 → 从左侧浮现；
+     · 任何落在右侧（或上 / 下）的触发点，会据此从对应侧浮现；
+       base 只给中性对齐，具体方向由 .anchor-* 覆盖。 */
+  /* 遮罩底色不写在容器上，而是交给 ::before：
+     这样容器本身可以保持 opacity:1，让「压暗 + backdrop 模糊」与「面板自身的景深」
+     各自独立推进，不会出现透明度乘算（面板看起来比设定值更快消失）。 */
+  .modal-mask{ position:fixed; top:0;right:0;bottom:0;left:0; z-index:210; display:none; align-items:stretch; justify-content:center }
+  .modal-mask::before{
+    content:''; position:absolute; top:0;right:0;bottom:0;left:0;
+    background:rgba(0,0,0,var(--lp-dim)); opacity:0; pointer-events:none;
+  }
+  .modal-mask.anchor-left{ justify-content:flex-start }
+  .modal-mask.anchor-right{ justify-content:flex-end }
+  .modal-mask.anchor-top{ align-items:flex-start; justify-content:center }
+  .modal-mask.anchor-bottom{ align-items:flex-end; justify-content:center }
+  .modal-mask.open{ display:flex }
+  /* MD1 dialog：24dp 最高层 → 单层 --elev-4；宽 ≤560dp 上限，取 420px；
+     手机 92% 宽接近 full-screen dialog 的小屏适配；flex 列 + sticky 头尾，
+     内容滚动时标题固定顶部、动作按钮固定底部（MD1 明文条款）。 */
+  .modal{ background:var(--paper); border-radius:0; padding:24px 26px;
+          width:92%; max-width:420px; height:100%; max-height:100%; margin:0;
+          box-shadow:var(--elev-4); display:flex; flex-direction:column;
+          overflow:hidden;                       /* 自身不滚：滚动只交给 .modal-body */
+          position:relative; z-index:1 }          /* 压在 ::before 遮罩之上 */
+  .modal h2{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; color:var(--cyan); margin-bottom:4px; font-size:19px }
+  .modal p{ font-size:13.5px; color:var(--ink); margin:.4em 0 }
+  .modal .row{ display:flex; gap:10px; margin-top:18px; justify-content:flex-end }
+  .modal button{ padding:8px 16px; border-radius:var(--r-sm); border:1px solid var(--line); background:var(--paper); cursor:pointer; font-size:14px; display:flex; align-items:center; gap:5px }
+  .modal button.primary{ background:var(--cyan); color:var(--paper); border-color:var(--cyan) }
+
+  /* 设置弹窗 */
+  .settings-modal{ width:92%; max-width:420px; max-height:100%; display:flex; flex-direction:column }
+  .settings-modal > h2{ flex-shrink:0 }
+  .settings-modal .settings-group{ flex-shrink:0 }
+  .settings-modal .settings-divider{ flex-shrink:0 }
+  .settings-modal > .row{ flex-shrink:0; margin-top:14px }
+
+  /* MD1「滚动时标题/动作固定」的正确实现：三段式 flex。
+     头 h2 / 尾 .row 是 flex:0 0 auto 的固定段，不参与滚动、不需要 sticky、
+     不需要 z-index，也不需要不透明背景去盖住内容；只有中间 .modal-body 滚动。
+     旧实现让 .modal 自己既是 flex 列又是滚动容器，h2 用 position:sticky;top:0;
+     z-index:1 + 不透明背景，滚动后内容从标题下方穿过被遮成残片，
+     标题看起来「一直悬浮在页面上方」，下方还会出现大片空白。 */
+  .modal > .modal-body{
+    flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain;
+  }
+  .settings-group{ margin:14px 0 }
+  .settings-group-title{ font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:8px; padding-left:2px }
+  .settings-item{
+    display:flex; align-items:center; gap:12px; padding:10px 12px;
+    border-radius:var(--r-md); cursor:pointer; font-size:14px; color:var(--ink);
+    transition:background .12s;
+  }
+  .settings-item:active{ background:var(--paper-2) }
+  .settings-item .icon{ color:var(--muted) }
+  .settings-item.active{ color:var(--cyan); font-weight:600 }
+  .settings-item.active .icon{ color:var(--cyan) }
+  .settings-item.active .opt-check{ opacity:1 !important }
+  .settings-divider{ height:1px; background:var(--line); margin:8px 0 }
+
+  .review-modal{ width:92%; max-width:420px }
+  .about-modal{ width:92%; max-width:420px }
+  .about-body{ flex:1 1 auto; overflow-y:auto; padding-right:6px; -webkit-overflow-scrolling:touch }
+  .about-body h3{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; color:var(--cyan); font-size:17px; margin:22px 0 6px }
+  .about-body h3:first-child{ margin-top:0 }
+  .about-body .lead{ color:var(--muted); font-size:12.5px; font-style:italic; margin:0 0 4px; line-height:1.6 }
+  .about-body p{ font-size:14px; color:var(--ink); line-height:1.8; margin:.6em 0 }
+  .about-body ul{ font-size:14px; color:var(--ink); line-height:1.75; padding-left:20px; margin:.4em 0 }
+  .about-body li{ margin:.22em 0 }
+  .about-body .sub{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; font-size:15px; color:var(--ink); margin:16px 0 4px; font-weight:600 }
+  .about-body .subnote{ color:var(--muted); font-size:12.5px; font-style:italic; margin:-2px 0 2px }
+  .about-body .slogan{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; font-size:19px; color:var(--cyan); text-align:center; margin:12px 0 }
+  .about-note{ background:var(--paper-2); border-left:3px solid var(--cyan); border-radius:var(--r-sm); padding:11px 14px; margin:18px 0 4px; font-size:12.5px; color:var(--ink); line-height:1.7 }
+  .about-note b{ color:var(--cyan) }
+  .about-sign{ text-align:right; font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; color:var(--muted); margin-top:12px; font-size:14px }
+  .review-meta{ font-size:12.5px; color:var(--muted); margin-bottom:10px; line-height:1.6 }
+  .review-body{ flex:1 1 auto; overflow-y:auto; font-size:15px; line-height:1.85; color:var(--ink); -webkit-overflow-scrolling:touch }
+
+  /* ---------- 一言彩蛋（居中浮层：同一套景深，只有"向前浮起"一个动作） ---------- */
+  .yiyan-mask{
+    --lp-page-blur:10px;   /* 局部覆盖：满屏彩蛋可以退得更深，其余参数仍走全局 token */
+    position:fixed; top:0;right:0;bottom:0;left:0; z-index:230; display:none;
+    align-items:center; justify-content:center; background:rgba(255,255,255,0.45);
+    -webkit-backdrop-filter:blur(var(--lp-page-blur)); backdrop-filter:blur(var(--lp-page-blur));
+    cursor:pointer; padding:8vw;
+  }
+  .yiyan-mask.open{ display:flex; animation:lpScrimIn var(--lp-in) var(--lp-ease) backwards }
+  .yiyan-mask.closing{ display:flex; animation:lpScrimOut var(--lp-out) var(--lp-ease) forwards; pointer-events:none }
+  .yiyan-mask.open .yiyan-text{ animation:lpPopIn var(--lp-in) var(--lp-ease) backwards }
+  .yiyan-mask.closing .yiyan-text{ animation:lpPopOut var(--lp-out) var(--lp-ease) forwards }
+  .yiyan-text{ font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif; font-size:clamp(18px,4.2vw,27px); color:var(--cyan); text-align:center; line-height:2.1; max-width:760px; text-shadow:0 1px 0 rgba(255,255,255,0.4); white-space:pre-wrap; word-break:break-word }
+  .yiyan-text.empty{ font-size:clamp(40px,12vw,90px); line-height:1 }
+
+  /* 瞬时提示也走同一套景深：浮起 + 对焦 + 淡入，退场反向。
+     小体量档（--lp-in-sm / --lp-out-sm），模糊取 4px —— 黑底白字的小药丸
+     糊到 6px 就散架了。transform 里的 -50% 是水平居中，任何状态都不能丢。 */
+  .toast{ position:fixed; bottom:90px; left:50%; background:var(--ink); color:var(--paper); padding:10px 20px; border-radius:var(--r-md); font-size:13.5px; z-index:240; pointer-events:none;
+          opacity:0; visibility:hidden; filter:blur(var(--lp-blur-xs));
+          transform:translate(-50%, 0) scale(.985);
+          transition:opacity var(--lp-out-sm) var(--lp-ease), transform var(--lp-out-sm) var(--lp-ease),
+                     filter var(--lp-out-sm) var(--lp-ease), visibility 0s linear var(--lp-out-sm) }
+  .toast.show{ opacity:1; visibility:visible; filter:blur(0); transform:translate(-50%, 0) scale(1);
+          transition:opacity var(--lp-in-sm) var(--lp-ease), transform var(--lp-in-sm) var(--lp-ease),
+                     filter var(--lp-in-sm) var(--lp-ease), visibility 0s }
+
+  /* ---------- 移动端（<820px） ---------- */
+  .menu-toggle{
+    display:none; position:relative; left:0; top:0; z-index:90;
+    background:transparent; border:none; cursor:pointer;
+    width:36px; height:36px; border-radius:var(--r-sm);
+    display:flex; align-items:center; justify-content:center;
+    color:var(--ink); flex-shrink:0;
+  }
+  .menu-toggle:active{ background:var(--paper-2) }
+
+  /* 桌面端侧栏收起 / 展开开关：默认隐藏，仅桌面（≥821px）显示；手机用汉堡抽屉。
+     它和汉堡占用同一左侧槽位，二者互斥显隐。 */
+  #sidebarToggle{ display:none }
+  @media (min-width:821px){
+    #sidebarToggle{ display:flex }
+    /* 收起态：侧栏宽度归零、边框 / 内边距收起、内容裁掉，主区（.stream, flex:1）自动占满。
+       宽度走过渡，避免硬跳变；仅桌面生效，手机沿用抽屉 transform 逻辑不受影响。 */
+    .app.sb-collapsed .sidebar{
+      width:0; flex-basis:0; min-width:0; border-right:none;
+      padding-left:0; padding-right:0; overflow:hidden;
+    }
+  }
+
+  @media (max-width:820px){
+    .app-header{ padding:0 12px; position:fixed }
+    .sidebar{
+      position:fixed; left:0; right:0; top:0; bottom:0; z-index:100;
+      width:78%; max-width:300px;
+      overflow-y:auto; border-radius:0;
+      box-shadow:none;   /* 抽屉收起时不留纸叠硬边，否则屏幕左缘会露出一条竖线 */
+      transform:translateX(-100%);
+      /* 面板自身的景深同样挂在 --sbp 上：缩放 95.5%→100%、模糊 6px→0。
+         位移仍由 transform 负责（JS 拖动会写 inline transform，故缩放用独立的
+         scale 属性，两者互不覆盖）。 */
+      transform-origin:0 50%;
+      scale:calc(var(--lp-scale) + (1 - var(--lp-scale)) * var(--sbp, 0));
+      filter:blur(calc((1 - var(--sbp, 0)) * var(--lp-blur) * .5));
+      /* 与遮罩、与面板体系同一档参数（小体量档 --lp-in-sm / --lp-out-sm、同一条 --lp-ease）。
+         旧版用 --d2 240ms：抽屉 240ms 就位、遮罩却按 420ms 才糊满，读起来就是
+         "松手之后模糊才慢慢补上"。现在三者同起同落。 */
+      transition:transform var(--lp-out-sm) var(--lp-ease), box-shadow var(--lp-out-sm) var(--ease-std),
+                 scale var(--lp-out-sm) var(--lp-ease), filter var(--lp-out-sm) var(--lp-ease);
+      background:var(--paper); will-change:transform;
+    }
+    .sidebar.open{
+      transform:translateX(0); box-shadow:var(--drawer-shadow);
+      transition:transform var(--lp-in-sm) var(--lp-ease), box-shadow var(--lp-in-sm) var(--ease-std),
+                 scale var(--lp-in-sm) var(--lp-ease), filter var(--lp-in-sm) var(--lp-ease);
+    }
+    /* 抽屉遮罩 = 抽屉路径的 scrim，与模态遮罩同一组 token（--lp-dim 压暗 + --lp-page-blur 磨砂）。
+       模糊用「固定半径 + 透明度渐变」实现：半径从头到尾不变，GPU 每帧只做一次固定卷积，
+       「模糊逐渐变强」的观感由 opacity 交叉淡入承担 —— 这是拖动跟手不卡的关键；
+       旧实现逐帧改变 .stream 的 blur 半径，每帧全页重新滤波，在真机上必卡，
+       而且只有松手后 animateDepth 才把半径推到终点，看起来"放手才糊"。
+       visibility 门控：收起时整层从渲染树摘除，平时滚动不为这层磨砂付任何代价；
+       退场让 visibility 延迟到透明度播完（0s linear var(--lp-out)），
+       模糊不会在淡出中途硬切。 */
+    .sidebar-mask{
+      position:fixed; top:0;right:0;bottom:0;left:0; z-index:90;
+      background:rgba(0,0,0,var(--lp-dim));
+      -webkit-backdrop-filter:blur(var(--lp-page-blur)); backdrop-filter:blur(var(--lp-page-blur));
+      opacity:0; visibility:hidden; pointer-events:none;
+      /* scrim 永远与它的面板同长同曲线 —— 抽屉走小体量档，遮罩也走小体量档 */
+      transition:opacity var(--lp-out-sm) var(--lp-ease), visibility 0s linear var(--lp-out-sm);
+    }
+    .sidebar-mask.show, body.sb-dragging .sidebar-mask{
+      visibility:visible;
+      transition:opacity var(--lp-in-sm) var(--lp-ease), visibility 0s;
+    }
+    .sidebar-mask.show{ opacity:1; pointer-events:auto; }
+    /* 左缘滑动开侧栏：景深渐隐（作者 2026-11-10 指定）。
+       拖动进度写在 body 的 --sbp 上（0→1）：页面按比例后缩 + 渐隐，侧栏带着阴影推入。
+       只作用于 .stream / .app-header 的位移 / 缩放 / 透明度（全是合成层属性，跟手零滤波）；
+       背景的模糊由 .sidebar-mask 的固定半径 backdrop-filter 提供（见上方注释）。 */
+    .stream, .app-header{
+      transform:translateX(calc(var(--sbp, 0) * 16px)) scale(calc(1 - var(--sbp, 0) * 0.035));
+      opacity:calc(1 - var(--sbp, 0) * 0.42);
+      transition:transform var(--d2) var(--ease-std), opacity var(--d2) var(--ease-std);
+    }
+    /* 拖动中额外把这两层提为合成层，避免位移缩放引起重排 */
+    body.sb-dragging .stream, body.sb-dragging .app-header{
+      transition:none; will-change:transform, opacity;
+    }
+    /* 拖动中侧栏跟手（transform 无过渡），但阴影留着过渡，随进度淡入。
+       拖动期间面板保持清晰：手指正在推的那张纸如果自己也糊，会看不出边界；
+       退层交给背后的页面（--sbp → .stream 的 filter）。 */
+    body.sb-dragging .sidebar{ transition:transform 0s, box-shadow .22s var(--ease-std); filter:none }
+    .menu-toggle{ display:flex }
+    .stream{ padding-top:calc(var(--header-h) + 8px); padding-bottom:24px }
+    .ed-body{ flex-direction:column }
+    .ed-input{ border-bottom:1px solid var(--line) }
+    .ed-preview{ border-left:none }
+    .mode-tab{ display:flex; gap:6px }
+    /* 触屏没有 hover 语义：操作改由常驻的 ⋮ 与左右滑动提供 */
+    .card:hover .acts{ opacity:0; pointer-events:none }
+    .card .meta-menu{ display:inline-flex }   /* 手机上三点必须真正可见，否则无从点击 */
+    .card.show-menu .meta-menu, .card.show-menu .acts{ opacity:1; pointer-events:auto }
+    .swipe-zone{
+      position:fixed; left:0; top:0; bottom:0; width:16px; z-index:50;
+      pointer-events:none;   /* 手势统一绑在 document，此空 div 不得拦截左缘点击 */
+    }
+    /* FAB 保持底部居中；底距含安全区，避免被系统手势条遮挡 */
+    .fab{ bottom:calc(20px + env(safe-area-inset-bottom, 0px)); }
+    /* 收起钮抬到底部输入坞（.dock）之上，否则会被那层纸盖住 */
+    .card-collapse{ right:14px; bottom:calc(88px + env(safe-area-inset-bottom, 0px)); width:42px; height:42px }
+  }
+  @media (min-width:821px){ .menu-toggle{ display:none !important } .swipe-zone{ display:none !important } }
+
+  /* iOS 12 / Safari 12 兼容：flex 容器上的 gap 要到 iOS 14.1 才支持，老设备直接忽略。
+     用相邻兄弟 margin 做等价兜底；现代浏览器认 gap，此块不生效。 */
+  @supports not (gap:1px){
+    .app-header > * + *{ margin-left:8px }
+    .sidebar > * + *{ margin-top:8px }
+    .sidebar-logo > * + *{ margin-left:8px }
+    .sidebar-settings-btn > * + *{ margin-left:5px }
+    .sidebar-footer-item > * + *{ margin-left:7px }
+    .nav-btn > * + *{ margin-left:10px }
+    .nav-primary > * + *{ margin-left:10px }
+    .tag-sort-group > * + *{ margin-left:4px }
+    .sort-mode .tag-item .tag-move > * + *{ margin-left:2px }
+    .tag-item > * + *{ margin-left:10px }
+    .card .tags > * + *{ margin-left:6px }
+    .card .acts > * + *{ margin-left:2px }   /* 与新版紧凑间距一致（按钮自带 5px 8px 内边距） */
+    .ed-bar > * + *{ margin-left:10px }
+    .ed-btn > * + *{ margin-left:5px }
+    .ed-tools > * + *{ margin-left:10px }
+    .ed-fmt > * + *{ margin-left:8px }
+    .md-toggle > * + *{ margin-left:5px }
+    .md ul.task-list li.task > * + *{ margin-left:8px }
+    .modal .row > * + *{ margin-left:10px }
+    .modal button > * + *{ margin-left:5px }
+    .settings-item > * + *{ margin-left:12px }
+    .mode-tab > * + *{ margin-left:6px }
+    /* 三端差异化 UX 新增的 flex 容器（iOS 12 不认 gap） */
+    .cp-bar > * + *{ margin-left:8px }
+    .cp-fmt > * + *{ margin-left:6px }
+    .qi-actions > * + *{ margin-left:8px }
+    .il-bar > * + *{ margin-left:8px }
+    .il-fmt > * + *{ margin-left:6px }
+    .qi-fmt > * + *{ margin-left:6px }
+  }
+
+  /* ---------- 三端输入 / 就地编辑（2026-11-09 二次改版） ----------
+     手机 ≤820：底部高斯模糊常驻输入框 + 卡片就地编辑；
+     Pad 821–1199 / 电脑 ≥1200：顶部常驻输入框 + 卡片就地编辑。
+     FAB 与 90vh 上滑模态由作者主动废止（见交接文档第 14 节），DOM 保留但全局隐藏。
+     判定靠宽度断点 + pointer 能力，UA 只兜底 iOS12 已知缺陷；无 inset / :has / Grid。 */
+
+  /* 回收站是只读视图：不给新建入口。此前移动端 FAB、桌面顶部输入框都还在，
+     写下的 memo 不属于回收站（保存后会被跳回「全部 MEMO」），入口本身就是误导。 */
+  body.trash-view .composer,
+  body.trash-view .dock,
+  body.trash-view .fab,
+  body.trash-view #fabBtn{ display:none !important }
+
+  /* 常驻输入框（Pad / 电脑） */
+  .composer{
+    display:none; max-width:720px; margin:0 auto 18px;
+    background:var(--paper); border:1px solid var(--line);
+    border-radius:var(--r-xs); padding:12px 14px 10px;
+  }
+  .composer:focus-within{ border-color:var(--muted) }
+  .cp-input, .qi-input, .il-input{
+    display:block; width:100%; border:none; outline:none; resize:none;
+    background:transparent; color:var(--ink); line-height:1.8;
+    -webkit-appearance:none; appearance:none;
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-overflow-scrolling:touch; overflow-y:auto;
+  }
+  .cp-input{ min-height:72px; max-height:38vh; font-size:15px; padding:0 }
+  .cp-bar{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:8px; margin-top:8px; border-top:1px solid var(--line) }
+  .cp-fmt{ display:flex; align-items:center; flex-wrap:wrap; gap:6px; flex:1 1 auto }
+  .cp-fmt button, .il-fmt button, .qi-fmt button{
+    min-width:34px; height:32px; padding:0 9px; border:1px solid var(--line);
+    background:var(--paper); color:var(--ink); border-radius:var(--r-xs); cursor:pointer;
+    font-size:13px; line-height:1; display:flex; align-items:center; justify-content:center;
+    -webkit-appearance:none; appearance:none;
+  }
+  .cp-fmt button:active, .il-fmt button:active, .qi-fmt button:active{ background:var(--paper-2) }
+  .cp-send, .il-save, .qi-send{
+    background:var(--cyan); color:#fff; border:1px solid var(--cyan);
+    padding:7px 16px; border-radius:var(--r-xs); cursor:pointer; font-size:13px; font-weight:600;
+    white-space:nowrap; -webkit-appearance:none; appearance:none;
+  }
+  .cp-send:active, .il-save:active, .qi-send:active{ opacity:.85 }
+
+  /* 手机：FAB 唤出的临时输入面板（作者 2026-11-09 21:16 改）。
+     不再常驻：默认隐藏，点 FAB 后以非线性曲线自下方展开；收起时对称退回。
+     不透明纸片 + 近直角 + 纸叠阴影；卡片不会再从它后面滚过，高斯模糊因此去掉。 */
+  /* 底部 sheet：与模态同一套 token / 同一条曲线，只是体量小 → 用 -sm 模糊档。
+     透视倾斜取全局 --lp-rot 的 60%，小面板全量倾斜会显脏。 */
+  .dock{
+    display:none; position:fixed;
+    left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom, 0px)); z-index:60;
+    background:var(--dock-bg);
+    border:1px solid var(--line); border-radius:var(--r-sm);
+    box-shadow:var(--dock-shadow);
+    padding:9px 14px;
+    opacity:0; visibility:hidden; pointer-events:none;
+    transform:translateY(var(--lp-shift)) scale(var(--lp-scale)) rotateX(calc(var(--lp-rot) * .6));
+    filter:blur(var(--lp-blur-sm));
+    transform-origin:50% 100%;
+    transition:transform var(--lp-out-sm) var(--lp-ease), opacity var(--lp-out-sm) var(--lp-ease),
+               filter var(--lp-out-sm) var(--lp-ease),
+               visibility 0s linear var(--lp-out-sm), box-shadow var(--d2) var(--ease-std);
+  }
+  .dock.expanded{
+    opacity:1; visibility:visible; pointer-events:auto;
+    transform:none; filter:blur(0);
+    transition:transform var(--lp-in-sm) var(--lp-ease), opacity var(--lp-in-sm) var(--lp-ease),
+               filter var(--lp-in-sm) var(--lp-ease),
+               visibility 0s, box-shadow var(--d2) var(--ease-std);
+  }
+  .qi-input{ min-height:38px; max-height:26vh; font-size:15px; line-height:1.7; padding:0 }
+  .qi-actions{ display:none; align-items:center; flex-wrap:wrap; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--line) }
+  .dock.expanded .qi-actions{ display:flex }
+  .qi-fmt{ display:flex; align-items:center; flex:1 1 auto; gap:6px }
+  .qi-cancel, .il-cancel{
+    border:1px solid var(--line); background:var(--paper); color:var(--muted);
+    padding:7px 14px; border-radius:var(--r-xs); cursor:pointer; font-size:13px; white-space:nowrap;
+    -webkit-appearance:none; appearance:none;
+  }
+  .qi-actions button{ min-height:38px }
+
+  /* Markdown 开关（2026-11-09 从退休模态迁进新版编辑栏）：纯文字、无青色高亮、无圆角堆叠 */
+  .cp-fmt .md-sw, .qi-fmt .md-sw, .il-fmt .md-sw{
+    font-size:12px; font-weight:600; letter-spacing:.4px; color:var(--muted);
+  }
+  .cp-fmt .md-sw.on, .qi-fmt .md-sw.on, .il-fmt .md-sw.on{
+    color:var(--ink); border-color:var(--muted);
+  }
+  /* ===== 单窗口即时渲染（编辑窗与预览窗合并，2026-11-09 本轮） =====
+     一个 .lv-wrap 里只有一个可交互的原生 textarea；渲染层 .lv-render 是它
+     正下方的绝对定位镜像，pointer-events:none。textarea 文字透明、caret 可见，
+     用户始终在同一个 textarea 上打字 → 光标 / 选区 / 输入法 / 滚动全部原生连续，
+     永远不会因 innerHTML 重绘而丢焦点。渲染层只写「零布局影响」的样式
+     （颜色 / 底色 / text-decoration / -webkit-text-stroke / opacity），
+     且保留源码里的每一个字符（含 ** # ` 等符号），因此逐字符与 textarea 对齐。
+     MD 关闭时渲染层隐藏、textarea 文字恢复可见 = 纯文本单窗口。
+     渲染层是 absolute，不占布局高度 → 开关 / 输入都不会产生高度跳变。 */
+  .lv-wrap{ position:relative; width:100% }
+  .lv-render, .lv-input{
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-size:15px; line-height:1.8; letter-spacing:normal; tab-size:4;
+    white-space:pre-wrap; word-break:break-word; overflow-wrap:break-word;
+    padding:0; margin:0; border:0;
+  }
+  .lv-render{
+    position:absolute; top:0; right:0; bottom:0; left:0; z-index:0;
+    overflow:hidden; pointer-events:none; color:var(--ink);
+    scrollbar-width:none; -ms-overflow-style:none;
+  }
+  .lv-render::-webkit-scrollbar, .lv-input::-webkit-scrollbar{ width:0; height:0; display:none }
+  .lv-input{
+    position:relative; z-index:1; display:block; width:100%;
+    background:transparent; color:transparent; -webkit-text-fill-color:transparent;
+    caret-color:var(--ink);   /* iOS 12 / Safari 12 起支持 */
+    scrollbar-width:none; -ms-overflow-style:none;
+  }
+  .lv-input::placeholder{ color:var(--muted); -webkit-text-fill-color:var(--muted); opacity:1 }
+  .lv-input::-webkit-input-placeholder{ color:var(--muted); -webkit-text-fill-color:var(--muted); opacity:1 }
+  .lv-input::selection{ background:rgba(47,158,158,0.26); color:var(--ink); -webkit-text-fill-color:var(--ink) }
+  /* 输入法组合期兜底：iOS 12 Safari 的 textarea.value 未必含预编辑拼音，
+     此时镜像层无法同步 → 临时显示原生 textarea 文字（由浏览器绘制，必定可见），
+     组合结束立即恢复镜像层。同一窗口、同一光标，不做位置/尺寸切换。 */
+  body.ime-on .lv-render{ display:none }
+  body.ime-on .lv-input{ color:var(--ink); -webkit-text-fill-color:var(--ink) }
+  /* 渲染层的「零布局影响」样式：只改观感，不改任何字形宽度/行高/缩进 */
+  .lv-mark{ color:var(--muted); opacity:.55 }
+  .lv-b{ color:var(--ink); -webkit-text-stroke:.35px currentColor }
+  .lv-i{ color:var(--ink); text-decoration:underline; text-underline-offset:2px }
+  .lv-code{ color:var(--cyan); background:var(--paper-2) }
+  .lv-tag{ color:var(--cyan) }
+  .lv-link{ color:var(--cyan); text-decoration:underline; text-underline-offset:2px }
+  .lv-h{ color:var(--cyan); -webkit-text-stroke:.2px currentColor }
+  .lv-q{ color:var(--muted) }
+  body.md-off .lv-render{ display:none }
+  body.md-off .lv-input{ color:var(--ink); -webkit-text-fill-color:var(--ink) }
+
+  /* 卡片就地编辑（三端通用） */
+  .card.editing{ border-color:var(--cyan) }
+  .card.editing .card-face{ display:none }
+  .inline-editor{ padding:12px 14px; background:var(--paper) }
+  .il-input{ min-height:120px; max-height:52vh; font-size:15px; padding:0 }
+  .il-bar{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--line) }
+  .il-fmt{ display:flex; align-items:center; flex-wrap:wrap; gap:6px; flex:1 1 auto }
+
+  /* Pad：侧栏收窄 + 主区限宽 + 触摸命中区 */
+  @media (min-width:821px) and (max-width:1199px){
+    .sidebar{ width:220px; flex:0 0 220px }
+    .composer, #list{ max-width:680px }
+    .cp-fmt button, .il-fmt button, .qi-fmt button, .qi-actions button{ min-height:44px; min-width:44px }
+  }
+  /* 电脑：主区限宽，消除整屏空白 */
+  @media (min-width:1200px){
+    .composer, #list{ max-width:720px }
+  }
+  @media (min-width:821px){
+    .composer{ display:block }
+    .dock{ display:none !important }
+    #list{ margin-left:auto; margin-right:auto }
+    .empty{ margin-top:12vh }
+  }
+  /* 手机：FAB 常驻、输入面板按需弹出；列表底部留白给 FAB 与展开面板 */
+  @media (max-width:820px){
+    .dock{ display:block }
+    .composer{ display:none }
+    .stream{ padding-bottom:calc(84px + env(safe-area-inset-bottom, 0px)) }
+    /* 悬浮框：--dock-h 由 syncDockPadding() 量「框顶到屏幕底 + 缓冲」，已含悬浮底距与安全区 */
+    body.dock-open .stream{ padding-bottom:var(--dock-h, 190px) }
+    /* toast 抬到 dock 之上，避免「已保存」压住输入框 */
+    .toast{ bottom:calc(110px + env(safe-area-inset-bottom, 0px)) }
+    .il-input{ min-height:96px }
+    .il-bar{ gap:6px }
+    /* 悬浮框比通栏窄，展开态排成两行：格式组占一行，取消/保存靠右一行 */
+    .dock.expanded .qi-fmt{ flex-basis:100% }
+    .dock.expanded .qi-cancel{ margin-left:auto }
+  }
+  /* 触摸设备放大命中区（能力检测，不依赖 UA） */
+  @media (pointer:coarse){
+    .cp-fmt button, .il-fmt button, .qi-fmt button, .qi-actions button{ min-height:44px }
+  }
+  /* 上滑 90vh 模态仍由作者废止（DOM/JS 保留但永不显示）；FAB 已于 21:16 拍板复活 */
+  .editor, .editor-mask{ display:none !important }
+  /* 桌面 / Pad 用鼠标无左右手偏袒，FAB 只在手机出现 */
+  @media (min-width:821px){ .fab{ display:none !important } }
+
+  /* ---------- 圆润 + 文青：elevation 空间感 与非线性动效（2026-11-09） ----------
+     表层越亮 = 纸片越高；阴影随交互升降，但卡片 hover 不做位移浮起
+     （leaf-design-ideas.md 第 88 行「卡片 hover 仅左侧细竖线，别浮起」）。
+     绝不给 body/.app/.stream 加 transform——dock / 遮罩是 fixed，祖先 transform 会使其失效。 */
+  .composer{ background:var(--surface); box-shadow:var(--card-shadow);
+    transition:box-shadow var(--d2) var(--ease-std), border-color var(--d2) var(--ease-std) }
+  .composer:focus-within{ box-shadow:var(--elev-2); border-color:var(--cyan-soft) }
+  .inline-editor{ background:var(--surface) }
+  .card{ transition:box-shadow var(--d2) var(--ease-std), border-color var(--d2) var(--ease-std) }
+  .card:hover{ box-shadow:var(--elev-2) }
+  .card:active{ box-shadow:var(--elev-1) }
+  .card.editing{ box-shadow:var(--elev-3); border-color:var(--cyan) }
+  /* .dock 的展开动画在上面定义，这里只补展开态的纸叠高度，绝不重写 transition */
+  .dock.expanded{ box-shadow:var(--elev-4) }
+  .modal{ background:var(--surface-2); box-shadow:var(--elev-4) }
+  .toast{ box-shadow:var(--elev-3) }
+  /* 只在桌面给常驻侧栏 elevation；移动端抽屉自己的 --elev-3 不被覆盖 */
+  @media (min-width:821px){
+    .sidebar{ box-shadow:var(--elev-1); transition:width var(--d2) var(--ease-std), flex-basis var(--d2) var(--ease-std) }
+  }
+  .app-header{ background:var(--surface) }
+
+  /* 统一的过渡节奏：微交互 d1/standard，按压回弹 spring（轻微过冲，不是乱弹） */
+  button, .nav-btn, .tag-item, .settings-item, .sidebar-footer-item, .header-hamburger,
+  .app-header-btn, .sidebar-settings-btn, .card .meta-menu, .card .expand{
+    transition:background var(--d1) var(--ease-std), color var(--d1) var(--ease-std),
+               border-color var(--d1) var(--ease-std), opacity var(--d1) var(--ease-std),
+               box-shadow var(--d2) var(--ease-std),
+               transform var(--d1) var(--ease-spring);
+  }
+  .cp-fmt button:active, .qi-fmt button:active, .il-fmt button:active,
+  .cp-send:active, .qi-send:active, .il-save:active,
+  .modal button:active, .ed-btn:active, .md-sw:active{ transform:scale(.96) }
+
+
+  /* 全局 Markdown 渲染开关：开启态给按钮克制的青色底（非彩色投影） */
+  .cp-fmt .md-sw.on, .qi-fmt .md-sw.on, .il-fmt .md-sw.on{
+    background:var(--tag-bg); color:var(--tag-text); border-color:var(--cyan-soft);
+  }
+  /* 关闭态纯文本：保留换行，不注入 <br>；内联样式让导出文档同样生效 */
+  .plain-text{ white-space:pre-wrap; word-break:break-word }
+
+  @media (prefers-reduced-motion: reduce){
+    /* 系统开启"减弱动效"时，不只是把时长压到 0：位移、模糊、缩放、透视的幅度
+       一并归零，让面板变成纯显隐——否则 0.01ms 的变形会把一帧"糊+歪"的画面钉在屏幕上。 */
+    :root{
+      --lp-blur:0px; --lp-blur-sm:0px; --lp-blur-xs:0px; --lp-page-blur:0px;
+      --lp-shift:0px; --lp-rot:0deg; --lp-scale:1;
+      --sb-fade:.01ms;
+    }
+    *,*::before,*::after{
+      animation-duration:.01ms !important; animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;
+    }
+  }
+  /* ===== 弹出式面板 · 统一景深动效（三端逐字一致） =====
+     【判定标准】同时满足以下四条，才算「弹出类面板」，纳入本套动画：
+       ① 覆盖层：fixed 定位、不参与文档流，出现时压在主内容之上；
+       ② 临时性：由用户动作唤起，随时可关闭，关掉即不占位（display / visibility 归零）；
+       ③ 不改上下文：不切 view、不改路由、不动筛选与滚动位置；
+       ④ 有独立载体：自身是一个完整面板，而不是控件的一次状态变化。
+     纳入（本文件内全部适用对象）：
+       · 侧栏抽屉（≤820px 的 .sidebar + .sidebar-mask）
+       · 设置 / 关于 / 回顾（.modal-mask > .modal，四向锚定）
+       · 居中彩蛋（.yiyan-mask）
+       · 搜索浮层（.search-pop，锚定气泡）
+       · FAB 输入坞（.dock，底部 sheet）
+       · 瞬时提示（.toast）
+     显式排除：
+       · 全屏页面与路由级视图：view=all / trash 的列表切换是页面态，不做位移动画；
+       · 常驻内联容器：≥821px 的侧栏、.composer 常驻输入框、卡片内的 .inline-editor
+         （后者属于内容态，随卡片流一起滚动，不是"浮起来的层"）；
+       · 已停用的 .editor / .editor-mask（display:none，历史 90vh 上滑模态）；
+       · .fab / .card-collapse / #asb —— 控件级反馈（按钮 / 悬浮钮 / 滚动条），不是面板。
+     【统一映射】设进度 p∈[0,1]。CSS 的关键帧是「按属性各自取锚点」的：blur、位移、
+       缩放、透视只在 0% 与 100% 出现，于是它们各自只有一段，共用唯一曲线 --lp-ease
+       → blur = max·(1-p)、位移 = shift·(1-p)、缩放 = 1-(1-scale)·(1-p)，严格同相。
+       透明度只在入场的 18% 处插一个锚点：让不透明的纸面在前 75ms
+       内就到位，之后只做"对焦"。理由是大面积文字面板若全程半透明，背后的卡片文字会
+       透上来形成重影，看起来像渲染错误——这是景深，不是双重曝光。
+       退场则相反：透明度前 62% 保持不透明（模糊与位移照常推进，读起来是"纸面失焦后撤"），
+       最后 38% 才溶解到 0（"再消散"）。不这么做的话，缓动曲线前段太陡，面板会在
+       模糊升起来之前就隐形——退场只剩一次普通淡出；若把淡出拉满全程，又会在中段
+       出现"隔着半透明纸看列表"的双重曝光。scrim 同样保持到 62% 再清，
+       背景不会先于面板"秒变清晰"。
+     入场 backwards / 退场 forwards（绝不用 both：残留 transform 会创建 containing
+     block，干扰面板内部定位——上一轮"弹窗从另一边冲入"的根因）。
+     方向由 openLayer → anchorFor() 写入 .anchor-*，位移与透视都朝锚点那一侧。 */
+  @keyframes lpInL{
+    0%  { opacity:0; filter:blur(var(--lp-blur));
+          transform:perspective(var(--lp-persp)) translate3d(calc(var(--lp-shift) * -1),0,0) rotateY(var(--lp-rot)) scale(var(--lp-scale)) }
+    18% { opacity:1 }
+    100%{ opacity:1; filter:blur(0px); transform:none }
+  }
+  @keyframes lpInR{
+    0%  { opacity:0; filter:blur(var(--lp-blur));
+          transform:perspective(var(--lp-persp)) translate3d(var(--lp-shift),0,0) rotateY(calc(var(--lp-rot) * -1)) scale(var(--lp-scale)) }
+    18% { opacity:1 }
+    100%{ opacity:1; filter:blur(0px); transform:none }
+  }
+  @keyframes lpInT{
+    0%  { opacity:0; filter:blur(var(--lp-blur));
+          transform:perspective(var(--lp-persp)) translate3d(0,calc(var(--lp-shift) * -1),0) rotateX(calc(var(--lp-rot) * -1)) scale(var(--lp-scale)) }
+    18% { opacity:1 }
+    100%{ opacity:1; filter:blur(0px); transform:none }
+  }
+  @keyframes lpInB{
+    0%  { opacity:0; filter:blur(var(--lp-blur));
+          transform:perspective(var(--lp-persp)) translate3d(0,var(--lp-shift),0) rotateX(var(--lp-rot)) scale(var(--lp-scale)) }
+    18% { opacity:1 }
+    100%{ opacity:1; filter:blur(0px); transform:none }
+  }
+  /* 退场不是入场的镜像：只沿原轴回收 70% 行程，同时缩放再收 70%、模糊回升 70%。
+     满程甩出会让模糊来不及被看见（画面大部分时间在屏幕外），也不像"退层"而像"被拖走"。
+     透明度不设中间锚点、与模糊一起铺满全程：旧版 65% 处就归零，结果面板在模糊
+     升起来之前已经隐形，退场看起来"没有景深"——现在淡出与变糊同步走完 --lp-out。 */
+  @keyframes lpOutL{
+    0%  { opacity:1; filter:blur(0px); transform:none }
+    62% { opacity:1 }
+    100%{ opacity:0; filter:blur(calc(var(--lp-blur) * .7));
+          transform:perspective(var(--lp-persp)) translate3d(calc(var(--lp-shift) * -.7),0,0) rotateY(calc(var(--lp-rot) * .7)) scale(calc(1 - (1 - var(--lp-scale)) * .7)) }
+  }
+  @keyframes lpOutR{
+    0%  { opacity:1; filter:blur(0px); transform:none }
+    62% { opacity:1 }
+    100%{ opacity:0; filter:blur(calc(var(--lp-blur) * .7));
+          transform:perspective(var(--lp-persp)) translate3d(calc(var(--lp-shift) * .7),0,0) rotateY(calc(var(--lp-rot) * -.7)) scale(calc(1 - (1 - var(--lp-scale)) * .7)) }
+  }
+  @keyframes lpOutT{
+    0%  { opacity:1; filter:blur(0px); transform:none }
+    62% { opacity:1 }
+    100%{ opacity:0; filter:blur(calc(var(--lp-blur) * .7));
+          transform:perspective(var(--lp-persp)) translate3d(0,calc(var(--lp-shift) * -.7),0) rotateX(calc(var(--lp-rot) * -.7)) scale(calc(1 - (1 - var(--lp-scale)) * .7)) }
+  }
+  @keyframes lpOutB{
+    0%  { opacity:1; filter:blur(0px); transform:none }
+    62% { opacity:1 }
+    100%{ opacity:0; filter:blur(calc(var(--lp-blur) * .7));
+          transform:perspective(var(--lp-persp)) translate3d(0,calc(var(--lp-shift) * .7),0) rotateX(calc(var(--lp-rot) * .7)) scale(calc(1 - (1 - var(--lp-scale)) * .7)) }
+  }
+  /* 遮罩：磨砂半径恒定，只让 opacity 走同一条曲线。
+     旧版把 backdrop-filter 的 blur(0→6→0) 也塞进关键帧：半径每帧都变，整屏
+     背景必须逐帧重新卷积，无法命中浏览器的卷积缓存——桌面视口越大越贵，
+     退场（从设置 / 关于返回）就表现为「景深过程一顿一顿」。
+     现在半径由静态声明固定（模态 ::before / .yiyan-mask），关键帧只推 opacity；
+     视觉上「磨砂逐渐变强/变弱」由整层透明度承担，与 28 节抽屉遮罩完全同一套做法。
+     背景磨砂始终只作用在遮罩这一层，不碰页面排版与滚动。 */
+  @keyframes lpScrimIn{
+    from{ opacity:0 }
+    to  { opacity:1 }
+  }
+  @keyframes lpScrimOut{
+    from{ opacity:1 }
+    62% { opacity:.7 }
+    to  { opacity:0 }
+  }
+  /* 居中彩蛋：只有"向前浮起"一个动作，没有方向轴 */
+  @keyframes lpPopIn{
+    from{ opacity:0; filter:blur(var(--lp-blur)); transform:scale(calc(var(--lp-scale) + .01)) }
+    to  { opacity:1; filter:blur(0px); transform:none }
+  }
+  @keyframes lpPopOut{
+    from{ opacity:1; filter:blur(0px); transform:none }
+    62% { opacity:1 }
+    to  { opacity:0; filter:blur(calc(var(--lp-blur) * .7)); transform:scale(calc(1 - (1 - var(--lp-scale)) * .7)) }
+  }
+  /* 接入点 · 模态层：动画挂在遮罩的子面板上，方向由 .anchor-* 决定 */
+  .modal-mask.anchor-left   > .modal{ transform-origin:0 50% }
+  .modal-mask.anchor-right  > .modal{ transform-origin:100% 50% }
+  .modal-mask.anchor-top    > .modal{ transform-origin:50% 0 }
+  .modal-mask.anchor-bottom > .modal{ transform-origin:50% 100% }
+  .modal-mask.anchor-left.open     > .modal{ animation:lpInL var(--lp-in) var(--lp-ease) backwards }
+  .modal-mask.anchor-right.open    > .modal{ animation:lpInR var(--lp-in) var(--lp-ease) backwards }
+  .modal-mask.anchor-top.open      > .modal{ animation:lpInT var(--lp-in) var(--lp-ease) backwards }
+  .modal-mask.anchor-bottom.open   > .modal{ animation:lpInB var(--lp-in) var(--lp-ease) backwards }
+  .modal-mask.anchor-left.closing  > .modal{ animation:lpOutL var(--lp-out) var(--lp-ease) forwards }
+  .modal-mask.anchor-right.closing > .modal{ animation:lpOutR var(--lp-out) var(--lp-ease) forwards }
+  .modal-mask.anchor-top.closing   > .modal{ animation:lpOutT var(--lp-out) var(--lp-ease) forwards }
+  .modal-mask.anchor-bottom.closing> .modal{ animation:lpOutB var(--lp-out) var(--lp-ease) forwards }
+  /* 不在静止态写 will-change：transform / filter 动画本身就会把面板提为合成层，
+     动画结束后自动降回，文字恢复次像素抗锯齿。挂常驻 will-change 反而会让面板
+     一直留在合成层上，正文字重看起来发灰。 */
+  /* 固定半径只挂在「面板活着」的两个状态上：完全关闭时不留 backdrop-filter，
+     平时滚动页面不为这层磨砂付任何代价。radius 不进关键帧 → 可缓存。 */
+  .modal-mask.open::before, .modal-mask.closing::before{
+    -webkit-backdrop-filter:blur(var(--lp-page-blur)); backdrop-filter:blur(var(--lp-page-blur));
+  }
+  .modal-mask.open::before{
+    opacity:1; animation:lpScrimIn var(--lp-in) var(--lp-ease) backwards;
+  }
+  .modal-mask.closing{ pointer-events:none }
+  .modal-mask.closing::before{ opacity:0; animation:lpScrimOut var(--lp-out) var(--lp-ease) forwards }
+  /* 退场动画进行中撤销关闭：直接恢复当前位置，不再从屏幕外重播入场。
+     限定 :not(.closing)，否则这次重开之后的正常退场也会被 animation:none 压住不播。 */
+  .modal-mask.open.reop:not(.closing) > .modal{ animation:none !important; transform:none !important; filter:none !important }
+  .modal-mask.open.reop:not(.closing)::before{ animation:none !important; opacity:1 }
+  /* MD1：标题固定顶部、动作固定底部（三段式 flex，无 sticky / 无遮挡）；最多 2 个动作 */
+  .modal > h2{
+    flex:0 0 auto; padding-bottom:8px;
+    padding-top:env(safe-area-inset-top, 0px);
+  }
+  .modal > .row{
+    flex:0 0 auto; padding-top:10px;
+    padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  /* 桌面 / 平板：面板限宽 420px，与手机共用同一动画 */
+  @media (min-width:821px){
+    .modal{ width:420px; max-width:420px }
+  }
+  /* 触发点在视口上 / 下边缘 → 面板改为满宽竖向抽屉（sheet）：
+     宽 100%、高随内容但封顶 88vh（env 安全区），绝不超出视口被裁切；
+     三段式 flex 在 height:auto + max-height 下依旧让 .modal-body 滚动。
+      specificity（3 类）高于上方 .modal 与 @media .modal{width:420px}（1 类），故覆盖生效。 */
+  .modal-mask.anchor-top > .modal, .modal-mask.anchor-bottom > .modal{
+    width:100%; max-width:none; height:auto; max-height:calc(88vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  }
+  /* iOS 12：flex 容器 gap 不支持，编辑栏新容器不用 gap，无需额外兜底 */
+</style>
+</head>
+<body>
+
+<!-- 顶部导航栏 -->
+<div class="app-header" id="appHeader">
+  <button class="header-hamburger menu-toggle" id="menuToggle" aria-label="菜单">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
+  <!-- 桌面端侧栏收起 / 展开开关：仅桌面可见（手机用同一位置的汉堡抽屉）。
+       2026-11-10 作者改版：原先用 ‹ / › 两个方向箭头表示开合，展开时朝左、收起后朝右，
+       看着像按钮换了一侧；现在固定为三条杠——与手机端同一个图标、同一个位置、同一个语义。 -->
+  <button class="header-hamburger" id="sidebarToggle" aria-label="收起侧栏" title="收起侧栏" aria-expanded="true">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
+  <div class="header-logo" id="headerLogo">leaf<span class="dot">.</span></div>
+  <div class="header-spacer"></div>
+  <button class="header-search" id="headerSearch" aria-label="搜索" aria-expanded="false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+  </button>
+</div>
+
+<!-- 搜索浮层：锚在被点的触发元素下方（顶栏图标 / 侧栏搜索行），无遮罩、不跳转，
+     输入即筛选下方列表；Esc 或点空白处收起（筛选结果保留，顶栏图标转为青色提示） -->
+<div class="search-pop" id="searchPop" role="dialog" aria-label="搜索 MEMO">
+  <div class="sp-row">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <input class="sp-input" id="searchInput" type="text" placeholder="搜索 MEMO 和 #标签" autocomplete="off" spellcheck="false" aria-label="搜索关键词">
+    <button type="button" class="sp-clear" id="searchClear" aria-label="清空搜索">✕</button>
+  </div>
+  <div class="sp-hint"><span id="searchHint">输入即筛选 · Esc 关闭</span><span>Ctrl/⌘ K</span></div>
+</div>
+
+<div class="sidebar-mask" id="sidebarMask"></div>
+<div class="swipe-zone" id="swipeZone"></div>
+
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <!-- 侧栏 header：纯 logo -->
+    <div class="sidebar-header">
+      <div class="sidebar-logo" id="logo"><span class="serif">leaf<span class="dot">.</span></span></div>
+    </div>
+
+    <div class="search-field" id="searchField">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input class="sf-input" id="sideSearch" type="text" placeholder="搜索 MEMO 和 #标签" autocomplete="off" spellcheck="false" aria-label="搜索 MEMO 和 #标签">
+      <button type="button" class="sf-clear" id="sideSearchClear" aria-label="清空搜索">✕</button>
+      <span class="sf-kbd" aria-hidden="true">Ctrl K</span>
+    </div>
+
+    <button class="nav-primary" id="navAll">
+      <span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+      全部 MEMO
+    </button>
+
+    <button class="nav-btn" id="navReview">
+      <!-- 叶片：与「Leaf. / 每日一叶」同名相应，取代原先的星形（星形在 UI 里专指收藏/星标，与「随机回顾」语义相冲）。
+           path 包围盒 17×19、中心 (12,12)，与四格 / 垃圾桶一致；旧星形只有 16×14、中心 (12,9)，
+           在 18px 框里既偏上 3px 又小一圈——这就是「位置有点偏」的根因。 -->
+      <span class="icon"><svg viewBox="0 0 24 24"><path d="M12 2.5C6.9 5.4 3.5 9.7 3.5 14C3.5 18.7 7.3 21.5 12 21.5C16.7 21.5 20.5 18.7 20.5 14C20.5 9.7 17.1 5.4 12 2.5Z"/><path d="M12 21.5V6.5"/><path d="M12 12.8L7.8 9.6"/><path d="M12 16.9L16.2 13.7"/></svg></span>
+      每日一叶
+    </button>
+    <button class="nav-btn" id="navTrash">
+      <span class="icon"><svg viewBox="0 0 24 24"><polyline points="3,6 5,6 21,6"/><path d="M19,6v14a2,2,0,0,1-2,2H7a2,2,0,0,1-2-2V6M8,6V4a2,2,0,0,1,2-2h4a2,2,0,0,1,2,2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></span>
+      回收站
+    </button>
+
+    <!-- 标签区 -->
+    <div class="tag-section">
+      <div class="tag-header">
+        <span>全部标签</span>
+        <span class="tag-sort-group" id="tagSortBtn" role="button" title="调整标签顺序">
+          <span class="tag-sort-label">标签顺序调节</span>
+          <span class="icon icon-sm"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg></span>
+        </span>
+      </div>
+      <ul class="tag-list" id="tagList"></ul>
+    </div>
+
+    <div class="spacer"></div>
+
+    <!-- 侧栏底部：设置 + 关于 -->
+    <div class="sidebar-footer">
+      <div class="sidebar-footer-item" id="sideSettingsBtn" title="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <span>设置</span>
+      </div>
+      <div class="sidebar-footer-item sidebar-about" id="sideAboutBtn" title="关于 Leaf.">
+        <span>Leaf. Version 1.0.2</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="stream" id="stream">
+    <!-- 顶部常驻输入框（Pad / 电脑）：写新 MEMO，写完直接进下方流，不弹模态 -->
+    <div class="composer" id="composer">
+      <div class="lv-wrap">
+        <div class="lv-render" id="cpPreview" aria-hidden="true"></div>
+        <textarea class="cp-input lv-input" id="cpInput" placeholder="写点什么"></textarea>
+      </div>
+      <div class="cp-bar">
+        <div class="cp-fmt" id="cpFmt">
+          <button type="button" data-fmt="hash" title="标签">#</button>
+          <button type="button" data-fmt="bold" title="粗体"><b>B</b></button>
+          <button type="button" data-fmt="list" title="列表">≡</button>
+          <button type="button" data-fmt="img" title="插入本地图片">图片</button>
+          <button type="button" class="md-sw" data-md="1" title="Markdown 渲染 开/关（全局）" aria-pressed="true">MD</button>
+        </div>
+        <button type="button" class="cp-send" id="cpSend">保存</button>
+      </div>
+    </div>
+
+    <div id="list"></div>
+  </main>
+</div>
+
+<!-- 手机底部常驻输入框：高斯模糊悬浮层，单行回车即存，聚焦展开格式与多行 -->
+<div class="dock" id="quickInput">
+  <div class="lv-wrap">
+    <div class="lv-render" id="qiPreview" aria-hidden="true"></div>
+    <textarea class="qi-input lv-input" id="qiInput" rows="1" enterkeyhint="send" placeholder="写点什么"></textarea>
+  </div>
+  <div class="qi-actions" id="qiActions">
+    <div class="qi-fmt" id="qiFmt">
+      <button type="button" data-fmt="hash" title="标签">#</button>
+      <button type="button" data-fmt="bold" title="粗体"><b>B</b></button>
+      <button type="button" data-fmt="list" title="列表">≡</button>
+      <button type="button" data-fmt="img" title="插入本地图片">图片</button>
+      <button type="button" class="md-sw" data-md="1" title="Markdown 渲染 开/关（全局）" aria-pressed="true">MD</button>
+    </div>
+    <button type="button" class="qi-cancel" id="qiCancel">取消</button>
+    <button type="button" class="qi-send" id="qiSend">保存</button>
+  </div>
+</div>
+<!-- 三端共用的本地图片选择器 -->
+<input type="file" id="auxImgInput" accept="image/*" hidden>
+
+<!-- 全站统一滚动条：滚动时淡入、停手后按 --sb-hold 淡出；六个面板共用这一颗 -->
+<div id="asb" aria-hidden="true"></div>
+
+<!-- FAB 浮动加号按钮（flomo 式） -->
+<button class="fab" id="fabBtn" aria-label="新建 MEMO" title="新建 MEMO">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+</button>
+
+<!-- 长 memo 展开后的悬浮收起钮：只在高过一个屏幕时出现，点它收起并回到卡片顶部 -->
+<button type="button" class="card-collapse" id="cardCollapse" aria-label="收起展开的长 memo" title="收起">
+  <svg viewBox="0 0 24 24"><polyline points="6 14 12 8 18 14"/></svg>
+</button>
+
+<!-- 编辑器（底部上滑面板，非全屏，新建/编辑卡片） -->
+<div class="editor-mask" id="editorMask"></div>
+<div class="editor" id="editor">
+  <div class="ed-bar">
+    <div class="ed-grabber" id="edGrabber"></div>
+    <button class="ed-close" id="edCancel" title="关闭（Esc）" aria-label="关闭">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <div class="ed-title serif" id="edTitle">新建 MEMO</div>
+    <button class="ed-btn" id="edImg" title="插入本地图片">
+      <span class="icon icon-sm"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg></span>
+      图片
+    </button>
+    <button class="ed-btn primary" id="edSave">保存</button>
+    <div class="ed-tools">
+      <div class="ed-fmt" id="edFmt">
+        <button id="fmtHash" title="标签">#</button>
+        <button id="fmtBold" title="粗体"><b>B</b></button>
+        <button id="fmtList" title="列表">≡</button>
+        <button id="fmtImg" title="插入本地图片">图片</button>
+      </div>
+      <div class="mode-tab" id="modeTab">
+        <button data-mode="edit">编辑</button>
+        <button data-mode="preview">预览</button>
+      </div>
+      <button class="md-toggle" id="mdToggle" title="Markdown 开/关">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/>
+          <path d="M6 15v-6l3 4 3-4v6"/>
+          <path d="M16.5 9.5l2.5 5 2.5-5" transform="translate(-1 0)"/>
+        </svg>
+        <span>MD</span>
+      </button>
+    </div>
+    <div class="ed-hint">Ctrl/⌘ + Enter 保存 · 下拉 / Esc 关闭</div>
+  </div>
+  <input type="file" id="edImgInput" accept="image/*" hidden>
+  <div class="ed-body">
+    <textarea class="ed-input" id="edInput" placeholder="写点什么…支持 #标签、[ ] 任务、- 列表、> 引用、**粗体**、`代码`、表格、图片。"></textarea>
+    <div class="ed-preview md" id="edPreview"></div>
+    <!-- 停用模态保持旧双区结构；它永不显示、不进入本轮单窗口规范，避免改动已废止代码 -->
+  </div>
+</div>
+
+<!-- 设置弹窗 -->
+<div class="modal-mask" id="settingsMask">
+  <div class="modal settings-modal" role="dialog" aria-modal="true" aria-label="设置">
+    <h2 class="serif">设置</h2>
+    <div class="modal-body">
+
+    <div class="settings-group">
+      <div class="settings-group-title">外观</div>
+      <div class="settings-item theme-opt" data-theme-opt="system" id="themeSystem">
+        <span class="icon">🌗</span> 跟随系统
+        <span class="opt-check" style="margin-left:auto;color:var(--cyan);opacity:0">✓</span>
+      </div>
+      <div class="settings-item theme-opt" data-theme-opt="light" id="themeLight">
+        <span class="icon">☀️</span> 浅色
+        <span class="opt-check" style="margin-left:auto;color:var(--cyan);opacity:0">✓</span>
+      </div>
+      <div class="settings-item theme-opt" data-theme-opt="dark" id="themeDark">
+        <span class="icon">🌙</span> 深色
+        <span class="opt-check" style="margin-left:auto;color:var(--cyan);opacity:0">✓</span>
+      </div>
+    </div>
+    <div class="settings-group">
+      <div class="settings-group-title">导出</div>
+      <div class="settings-item" id="setPdf">
+        <span class="icon"><svg viewBox="0 0 24 24"><path d="M14,2H6A2,2,0,0,0,4,4V20a2,2,0,0,0,2,2H18a2,2,0,0,0,2-2V8Z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
+        导出 PDF
+      </div>
+      <div class="settings-item" id="setDocx">
+        <span class="icon"><svg viewBox="0 0 24 24"><path d="M14,2H6A2,2,0,0,0,4,4V20a2,2,0,0,0,2,2H18a2,2,0,0,0,2-2V8Z"/><polyline points="14,2 14,8 20,8"/><line x1="8" y1="13" x2="16" y2="13"/></svg></span>
+        导出 Word
+      </div>
+      <div class="settings-item" id="setPng">
+        <span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg></span>
+        导出 图片
+      </div>
+      <div class="settings-item" id="setJson">
+        <span class="icon"><svg viewBox="0 0 24 24"><path d="M21,8v13H3V8"/><path d="M23,3l-9,9"/><rect x="12" y="3" width="8" height="8" rx="1"/></svg></span>
+        导出 JSON
+      </div>
+      <div class="settings-item" id="setMdExport">
+        <span class="icon"><svg viewBox="0 0 24 24"><path d="M14,2H6A2,2,0,0,0,4,4V20a2,2,0,0,0,2,2H18a2,2,0,0,0,2-2V8Z"/><polyline points="14,2 14,8 20,8"/><line x1="8.5" y1="12" x2="8.5" y2="16"/><line x1="8.5" y1="12" x2="10.5" y2="16"/><line x1="13.5" y1="12" x2="16" y2="16"/></svg></span>
+        导出 Markdown
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">导入</div>
+      <div class="settings-item" id="setImport">
+        <span class="icon"><svg viewBox="0 0 24 24"><path d="M21,15v4a2,2,0,0,1-2,2H5a2,2,0,0,1-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+        导入 JSON
+      </div>
+      <div class="settings-item" id="setMdImport">
+        <span class="icon"><svg viewBox="0 0 24 24"><path d="M21,15v4a2,2,0,0,1-2,2H5a2,2,0,0,1-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/><line x1="8.5" y1="11" x2="10.5" y2="15"/><line x1="13.5" y1="11" x2="16" y2="15"/></svg></span>
+        导入 Markdown
+      </div>
+    </div>
+
+    <div class="settings-divider"></div>
+
+    <div class="settings-group">
+      <div class="settings-item" id="setAbout">
+        <span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>
+        关于 Leaf.
+      </div>
+    </div>
+
+    </div><!-- /.modal-body -->
+    <div class="row"><button id="settingsClose">关闭</button></div>
+  </div>
+</div>
+
+<!-- 关于弹窗 -->
+<div class="modal-mask" id="aboutMask">
+  <div class="modal about-modal" role="dialog" aria-modal="true" aria-label="关于 Leaf.">
+    <h2 class="serif">关于 Leaf.</h2>
+    <div class="modal-body">
+    <div class="about-body">
+      <p class="lead">微光浮影（𝓶.𝔁.）· 正式版 · Slogan：一叶落地，一念生根。</p>
+
+      <h3>在这个所有人都在构建平台与生态的时代，我们要做什么？</h3>
+      <p class="subnote">启发性问题，帮助我们预防迷失方向、忘记初心</p>
+      <ul>
+        <li>要做一款<b>无 AI、0 打扰</b>，不会让用户觉得这个东西很烦、不想用的产品。</li>
+        <li>要做一款<b>零付费、开源</b>的产品——不让用户掏钱，也不用每天担惊受怕怕我们扣费、进而对用户不信任。</li>
+        <li>让有志之士可以随时 <b>fork 我的项目</b> 加以改进，因为我自己很多的「存货」，也都是在开源社区里学到的。</li>
+        <li>要做一款 <b>“Web + PWA 优先”</b> 的产品，让老设备也能随心使用，并保持 <b>四端</b>（桌面端、Pad 端、移动端与网页端）<b>统一的使用体验</b>，用起来安心且不麻烦。</li>
+        <li>坚持 <b>“Less is more”</b> 的理念，做一款<b>工具</b>而不是一个<b>平台</b>，即用即走。</li>
+      </ul>
+
+      <h3>我们的同道先辈们都在做什么？</h3>
+      <p class="subnote">探寻同道前辈们的路径，取其精华、去其糟粕，并以史为鉴</p>
+
+      <p class="sub">幕布｜极简化输入，结构化思考，可视化呈现</p>
+      <p>值得学习的地方：</p>
+      <ul>
+        <li>保证 <b>四端</b>（桌面端、Pad 端、移动端与网页端）<b>使用体验完全统一</b>，让用户易上手、不绕圈子。</li>
+        <li>支持 Markdown 语法，带来极简化且高效的输入。</li>
+        <li>以大纲笔记为主体，锻炼结构化思维，想得更清楚、理解更透彻。</li>
+      </ul>
+      <p>不值得学习的地方：</p>
+      <ul>
+        <li>除主导的大纲笔记外，还支持思维导图模式。虽说高效，但我们不想做 All in one，坚持 “Less is more”。</li>
+        <li>拥有高级版（会员订阅）功能，免费用户虽不至于用不好，但功能仍有受限。</li>
+      </ul>
+
+      <p class="sub">熊掌记（Bear）｜优美设计，容易上手，可惜锁苹果生态</p>
+      <p>值得学习的地方：</p>
+      <ul>
+        <li><b>纯文本 & Markdown 优先</b>，加上隐藏语法的纯净排版体验，不被符号干扰。</li>
+        <li><b>明确的</b>隐私价值观姿态，让用户知道笔记只属于自己，不必担心被窥探、被私自上传到他人服务器或数据被售卖，从而对产品产生信任。</li>
+        <li><b>0 打扰</b>的专注模式，打开的一瞬间就 Focus on writing，专注记录、不被其他元素打扰。</li>
+        <li><b>轻量</b>的标签组织，让用户灵活归类卡片，不必困在传统同类产品的文件夹层级里迷路。</li>
+        <li>支持纯文本的开放格式，让笔记随时迁移，不必被锁在某个平台里。</li>
+      </ul>
+      <p>不值得学习的地方：</p>
+      <ul>
+        <li>有订阅服务 Bear Pro，同步、主题、加密、导出等基础能力均需付费，让部分经济不宽裕的用户产生不信任。</li>
+        <li>锁在 Apple 的“花园生态”内，产品只能在 Apple 设备上运行，云同步也依赖 iCloud；虽已有网页版在内测，但正式版公布后仍须付费才可使用。</li>
+        <li>非会员用户功能受限：能写，但同步、主题、导出等上层功能仍受限，免费用户虽不至于用不好，却也没法用全。</li>
+        <li>支持维基链接 / 反向链接，追求个人 Wiki 与知识管理，范围蔓延向平台化，违背 “Less is More”。</li>
+        <li>拥有 30 余款主题与个性化图标，追求 cosmetic 付费墙，虽专注记录本身，却也在堆砌外观。</li>
+      </ul>
+
+      <p class="sub">flomo（浮墨笔记）｜卡片式笔记，极简记录灵感碎片，Less is more</p>
+      <p>值得学习的地方：</p>
+      <ul>
+        <li>卡片式笔记，能随时随地把自己的灵感碎片记录下来。</li>
+        <li><b>“Less is more”</b>，打开的一瞬间就可以 focus on task，专注于记录，不被其他内容打扰。</li>
+        <li>把 flomo 变成给自己看的微博或 Twitter，想记啥都行——它确实配得上「记录想法的川流」这一「思维工具」的称号。</li>
+      </ul>
+      <p>不值得学习的地方：</p>
+      <ul>
+        <li>不支持 Markdown 语法。因其主打卡片式笔记与极简记录，但这会让部分群体（包括我在内）觉得稍微不太趁手。</li>
+        <li>拥有会员以及 AI 功能。我们相信有人会需要这些功能，但我们不想做一个让用户不信任的产品。</li>
+      </ul>
+
+      <h3>为何选择 “Web + PWA 优先” ？</h3>
+      <p class="subnote">明确我们所坚持的理念，防止违背初心</p>
+      <ul>
+        <li>选择 “Web + PWA 优先”，是为了照顾使用旧设备的朋友，并达到不限制生态的目的。当然，这并不代表我们会排除开发独立 App 的可能。</li>
+      </ul>
+
+      <h3>我们对于 AI 的态度</h3>
+      <p class="subnote">说清楚：为何我们选择做 Leaf. 这样一款无 AI、纯粹专注记录与回顾的「思维工具」</p>
+      <ul>
+        <li>我们<b>不是不知道 AI 是当前的大趋势</b>，也承认 AI 在某些方面确实很优秀。但市面上已有许多加入 AI 且成功的例子，比如 flomo、Notion 等成功又好用的产品——我们不认为这个市场还需要我们再进来加一个 AI。</li>
+        <li>那我们要做什么？先想个问题：<b>你有没有发现，你现在好像越来越不爱独立思考了？</b></li>
+        <li>给你一个画面：当老板发来一长串 PPT，你会怎么做？是不是一键扔给 AI，让它帮你总结，还要顺带加一句“总结成你看得懂的样子”？</li>
+        <li>这就是现状：我们越来越多的人在熟练地使用 AI。但熟练的方式，却是<b>外包大脑</b>——让 AI 成为思考的工具，而我们的大脑只负责验收成果。这样会让我们越来越懒。</li>
+        <li>就像我在 flomo 记录的这条 memo 一样：<br><img src="about-flomo-memo.jpeg" alt="flomo 里记录的一条关于外包大脑的 memo" loading="lazy" style="max-width:100%;border-radius:10px;margin:8px 0"></li>
+        <li>是啊，<b>正因为在这个 AI 时代，我们每个人的思想才格外重要。</b></li>
+        <li>因为 AI 读过全世界的书，却缺少属于你独自的那一点上下文——这也是我们选择做一款无 AI 的「思维工具」的原因。</li>
+        <li>当然，我不是什么非常排斥 AI 的人，就连这整个产品，都是用 WorkBuddy 的项目功能开发出来的。</li>
+        <li>但我不希望在这个产品里加入 AI——它只是一款专注于让你记录和回顾的产品，不需要在这里面加 AI。</li>
+        <li>况且我作为一个学生党，也没有那么多钱给你们搭建服务器之类的，还请各位谅解。</li>
+      </ul>
+
+      <h3>Why Markdown？</h3>
+      <p class="subnote">说明在 Leaf. 中加入 Markdown 的原因，并阐述清楚自己的理念</p>
+      <ul>
+        <li>我们知道，有些人可能会对我们在 Leaf. 内加入 Markdown 提出质疑，认为这不算 Less is more。</li>
+        <li>但我们的理念是在保证 “Less is more” 的前提下，方便使用产品的每一位朋友。</li>
+        <li>Markdown 是互联网上使用非常广泛的格式，非常方便——只需几个符号，在合适的编辑器或查看器内，就能把文档处理成黑体、斜体、引用等样式。</li>
+        <li>并且我们也会提供开关，就像幕布那样：不需要 Markdown 功能的朋友，可以选择关闭。关闭入口就在编辑页面里，已提供按钮～<br><span class="subnote">p.s. 我已经做到 Release version 了，开心~</span></li>
+      </ul>
+
+      <h3>Last choice：开源</h3>
+      <p class="subnote">看似是断自己的路，其实也是在丰富生态</p>
+      <ul>
+        <li>选择开源，其实也是想回馈一下开源社区。</li>
+        <li>因为自己虽说用了像 F-Droid、DeepSeek、Bitwarden 等许多在开源社区中诞生、或选择开源的项目，却从未为社区做过实质性贡献，只是用着他们的产品、汲取灵感……</li>
+        <li><b>没有他们，或许就没有现在的我。</b>因此，我决定在 Leaf. 的整个产品开发完成后，将其开源至 GitHub 与 Gitee。</li>
+        <li>也在此提前欢迎各位有识之士：在我将此项目开源后，尽情地 fork 此项目，让它变得更好吧！也算是我对开源社区的一点谢意。</li>
+      </ul>
+
+      <p>好了，这篇 About 这么长，不清楚你能不能看完？<b>如果你有任何意见，欢迎在评论区指出，我随时等着你！</b></p>
+
+      <h3>Leaf. 的 Slogan</h3>
+      <p class="subnote">从八字 Slogan 中，体现出我们对于 Leaf. 的态度</p>
+      <p class="slogan">「一叶落地，一念生根。」</p>
+
+      <div class="about-note">
+        <b>关于数据存储</b>：Leaf 使用浏览器本地数据库（IndexedDB），<b>不上传任何服务器</b>。推荐通过 https 部署后访问；<code>file://</code> 双击在部分浏览器可能禁用本地存储。
+      </div>
+
+      <p class="about-sign">𝓫𝔂  𝓶.𝔁. ｜ 微光浮影</p>
+    </div>
+    </div><!-- /.modal-body -->
+    <div class="row"><button class="primary" id="aboutClose">看完了</button></div>
+  </div>
+</div>
+
+<!-- 回顾弹窗 -->
+<div class="modal-mask" id="reviewMask">
+  <div class="modal review-modal" role="dialog" aria-modal="true" aria-label="每日一叶">
+    <h2 class="serif">每日一叶</h2>
+    <div class="modal-body">
+    <div class="review-meta" id="reviewMeta"></div>
+    <div class="review-body md" id="reviewBody"></div>
+    </div><!-- /.modal-body -->
+    <div class="row">
+      <button id="reviewClose">关闭</button>
+      <button class="primary" id="reviewNext">换一张</button>
+    </div>
+  </div>
+</div>
+
+<!-- 一言彩蛋 -->
+<div class="yiyan-mask" id="yiyanMask">
+  <div class="yiyan-text" id="yiyanText"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* Leaf · 单文件零依赖 MEMO · 无 AI / 离线零依赖 */
+
+/* ---------- 存储层（IndexedDB, keyPath: id） ---------- */
+const DB_NAME = "leaf", DB_VER = 1, STORE = "cards";
+let _db = null;
+function openDB(){
+  return new Promise(function(res, rej){
+    var req = indexedDB.open(DB_NAME, DB_VER);
+    req.onupgradeneeded = function(e){
+      var db = e.target.result;
+      if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath:"id" });
+    };
+    req.onsuccess = function(e){ _db = e.target.result; res(_db); };
+    req.onerror = function(e){ rej(e.target.error); };
+  });
+}
+function tx(mode){ return _db.transaction(STORE, mode).objectStore(STORE); }
+function dbGetAll(){ return new Promise(function(res,rej){ var r = tx("readonly").getAll(); r.onsuccess=function(){res(r.result);}; r.onerror=function(){rej(r.error);}; }); }
+function dbPut(card){ return new Promise(function(res,rej){ var r = tx("readwrite").put(card); r.onsuccess=function(){res();}; r.onerror=function(){rej(r.error);}; }); }
+function dbDelete(id){ return new Promise(function(res,rej){ var r = tx("readwrite")['delete'](id); r.onsuccess=function(){res();}; r.onerror=function(){rej(r.error);}; }); }
+
+var uid = function(){ return "c"+Date.now().toString(36)+Math.random().toString(36).slice(2,7); };
+var now = function(){ return Date.now(); };
+
+/* ---------- Markdown 解析（零依赖，容错未闭合标记） ---------- */
+function escapeHtml(s){ return s.replace(/[&<>"']/g, function(c){ return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];}); }
+function inline(s){
+  s = escapeHtml(s);
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\*\*([^*\n]+?)(?:[。\n.!?！？]|$)/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, '<img src="$2" alt="$1" loading="lazy">');
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return s;
+}
+function splitRow(line){ return line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(function(x){return x.trim();}); }
+function parseMarkdown(src){
+  var lines = src.replace(/\r\n/g, '\n').split('\n');
+  var html = '', i = 0;
+  var isListLine = function(l){ return /^\s*([-*]|\d+\.)\s+/.test(l); };
+  var isSpecial = function(l){ return /^\s*$/.test(l) || /^```/.test(l) || /^(#{1,6})\s/.test(l)
+    || /^>\s?/.test(l) || /^(\*{3,}|-{3,})\s*$/.test(l) || isListLine(l); };
+  while(i < lines.length){
+    var line = lines[i];
+    if(/^```/.test(line)){
+      var code = ''; i++;
+      while(i < lines.length && !/^```/.test(lines[i])){ code += lines[i] + '\n'; i++; }
+      i++; html += '<pre><code>' + escapeHtml(code) + '</code></pre>'; continue;
+    }
+    if(/^\s*$/.test(line)){ i++; continue; }
+    var h = line.match(/^(#{1,6})\s+(.*)$/);
+    if(h){ var lv = h[1].length; html += '<h'+lv+'>'+inline(h[2])+'</h'+lv+'>'; i++; continue; }
+    if(/^(\*{3,}|-{3,}|_{3,})\s*$/.test(line)){ html += '<hr>'; i++; continue; }
+    if(/^>\s?/.test(line)){
+      var q = '';
+      while(i < lines.length && /^>\s?/.test(lines[i])){ q += lines[i].replace(/^>\s?/,'') + '\n'; i++; }
+      html += '<blockquote>' + parseMarkdown(q) + '</blockquote>'; continue;
+    }
+    if(line.includes('|') && i+1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i+1]) && lines[i+1].includes('-')){
+      var header = splitRow(line); i += 2;
+      var rows = [];
+      while(i < lines.length && lines[i].includes('|') && lines[i].trim() !== ''){ rows.push(splitRow(lines[i])); i++; }
+      html += '<table><thead><tr>' + header.map(function(c){return'<th>'+inline(c)+'</th>';}).join('') + '</tr></thead><tbody>'
+        + rows.map(function(r){return'<tr>'+r.map(function(c){return'<td>'+inline(c)+'</td>';}).join('')+'</tr>';}).join('') + '</tbody></table>';
+      continue;
+    }
+    if(isListLine(line)){
+      var items = []; var ordered = false;
+      while(i < lines.length && isListLine(lines[i])){
+        var m = lines[i].match(/^\s*([-*]|\d+\.)\s+(.*)$/);
+        var content = m[2];
+        if(/\d+\./.test(m[1])) ordered = true;
+        var task = content.match(/^\[([ xX])\]\s+(.*)$/);
+        if(task) items.push({task:true, checked: task[1].toLowerCase()==='x', text:task[2]});
+        else items.push({task:false, text:content});
+        i++;
+      }
+      var tag = ordered ? 'ol' : 'ul';
+      var cls = items.some(function(it){return it.task;}) ? ' class="task-list"' : '';
+      html += '<'+tag+cls+'>' + items.map(function(it){
+        return it.task ? '<li class="task"><input type="checkbox" disabled'+(it.checked?' checked':'')+'> '+inline(it.text)+'</li>'
+                : '<li>'+inline(it.text)+'</li>';}).join('') + '</'+tag+'>';
+      continue;
+    }
+    var para = '';
+    while(i < lines.length && !isSpecial(lines[i])){ para += (para ? ' ' : '') + lines[i]; i++; }
+    if(para) html += '<p>' + inline(para) + '</p>';
+  }
+  return html;
+}
+
+/* ---------- 标签提取（支持中文 #标签） ---------- */
+function extractTags(content){
+  var set = new Set();
+  var re = /#([\p{L}\p{N}_\u4e00-\u9fa5]+)/gu;
+  var m; while((m = re.exec(content)) !== null) set.add(m[1]);
+  return Array.from(set);
+}
+
+/* ---------- 状态 ---------- */
+var cards = [], view = 'all', activeTag = null, searchTerm = '', editingId = null, dirty = false;
+var tagSortMode = false;
+var tagSortOrder = loadTagOrder();
+function loadTagOrder(){ try{ return JSON.parse(localStorage.getItem('leaf_tag_order')||'[]'); }catch(e){ return []; } }
+function saveTagOrder(){ try{ localStorage.setItem('leaf_tag_order', JSON.stringify(tagSortOrder)); }catch(e){} }
+var $ = function(id){ return document.getElementById(id); };
+
+function fmtDate(ts){
+  var d = new Date(ts), p = function(n){ return (n<10?'0':'')+n; };
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+}
+function visibleCards(){
+  var list = cards.filter(function(c){ return view==='trash' ? c.deleted : !c.deleted; });
+  if(view==='all' && activeTag) list = list.filter(function(c){ return c.tags.indexOf(activeTag) > -1; });
+  // 搜索对「当前视图」生效：标签页里搜这个标签、回收站里搜已删除的。
+  // 旧实现只认 view==='all'，在其它视图里输入毫无反应，是本次一并修掉的静默失效。
+  if(searchTerm){
+    var t = searchTerm.toLowerCase();
+    list = list.filter(function(c){ return c.content.toLowerCase().indexOf(t) > -1 || c.tags.some(function(tg){ return tg.toLowerCase().indexOf(t) > -1; }); });
+  }
+  return list.sort(function(a,b){ return (b.pinned===a.pinned) ? b.updated-a.updated : (b.pinned?1:-1); });
+}
+
+/* ---------- 导航状态管理（修复回收站切换 bug） ---------- */
+function updateNavState(){
+  var navAll = $('navAll');
+  var navTrash = $('navTrash');
+
+  // 回收站只读：整页隐藏新建入口（顶部 composer / 手机 dock / FAB），见 CSS body.trash-view
+  document.body.classList.toggle('trash-view', view === 'trash');
+
+  if(view === 'trash'){
+    // 回收站激活 → 全部 MEMO 退为非活跃态
+    navAll.classList.add('inactive');
+    navAll.classList.remove('nav-primary-active');
+    navTrash.classList.add('nav-active');
+  } else {
+    // 全部 MEMO 激活
+    navAll.classList.remove('inactive');
+    navTrash.classList.remove('nav-active');
+  }
+
+  // 同步 FAB 可见性（侧栏打开时隐藏）
+  updateFabVisibility();
+}
+
+/* ---------- FAB 可见性 ---------- */
+function updateFabVisibility(){
+  var fab = $('fabBtn');
+  var sidebarOpen = $('sidebar').classList.contains('open');
+  // 回收站不提供新建（新 memo 属于主列表，写在回收站页会立刻被跳走），FAB 一并收起
+  if(sidebarOpen || view === 'trash'){
+    fab.classList.add('hidden');
+  } else {
+    fab.classList.remove('hidden');
+  }
+}
+
+/* ---------- 统一滚动条（#asb）：滚动才出现，停手后延迟淡出 ----------
+   原生滚动条给不了这套节奏（原因见 CSS 注释），所以滑块由这一颗浮层绘制。
+   六个面板共用同一个实例、同一份 --sb-hold 延时与 --d2 时长：
+   滚动 → 立即淡入（--d2）；停手 900ms → 淡出（--d2）。只改 opacity / top / height，
+   全部是固定定位、脱离文档流，所以显示与隐藏既不占位也不触发任何重排。 */
+var ASB = (function(){
+  var SEL = '#stream, .sidebar, .modal-body, .about-body, .review-body, .ed-preview';
+  var bar = null, cur = null, idleTimer = 0, hold = 900, drag = null;
+
+  function msOf(name, fallback){
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    if(!v) return fallback;
+    var n = parseFloat(v);
+    if(isNaN(n)) return fallback;
+    return /ms$/.test(v) ? n : n * 1000;
+  }
+  function paint(){
+    if(!cur || !bar) return;
+    var r = cur.getBoundingClientRect();
+    var ch = cur.clientHeight, sh = cur.scrollHeight, st = cur.scrollTop;
+    if(sh <= ch + 1 || r.height < 40 || r.width < 40){ bar.classList.remove('show'); return false; }
+    var h = Math.max(28, Math.round(ch * ch / sh));
+    var span = Math.max(1, sh - ch);
+    var top = r.top + (ch - h) * Math.min(1, Math.max(0, st / span));
+    bar.style.height = h + 'px';
+    bar.style.top = Math.round(top) + 'px';
+    bar.style.left = Math.round(r.right - 9) + 'px';
+    return true;
+  }
+  function show(el){
+    if(!bar) return;
+    cur = el;
+    if(!paint()) return;                    // 内容不足一屏：连淡入都不要，免得空滑块闪一下
+    if(!bar.classList.contains('show')) bar.classList.add('show');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function(){ if(!drag) bar.classList.remove('show'); }, hold);
+  }
+  function hide(){ clearTimeout(idleTimer); if(!drag){ cur = null; bar.classList.remove('show'); } }
+
+  function bind(root){
+    var list = (root || document).querySelectorAll(SEL);
+    for(var i = 0; i < list.length; i++){
+      var el = list[i];
+      if(el._asbBound) continue;
+      el._asbBound = 1;
+      el.addEventListener('scroll', function(){ show(this); }, { passive: true });
+    }
+  }
+  function startDrag(e){
+    if(!cur) return;
+    drag = {
+      y: e.clientY,
+      st: cur.scrollTop,
+      ratio: (cur.scrollHeight - cur.clientHeight) / Math.max(1, cur.clientHeight - bar.offsetHeight)
+    };
+    bar.classList.add('drag');
+    clearTimeout(idleTimer);
+    try{ bar.setPointerCapture(e.pointerId); }catch(err){}
+    e.preventDefault();
+  }
+  function moveDrag(e){
+    if(!drag || !cur) return;
+    cur.scrollTop = drag.st + (e.clientY - drag.y) * drag.ratio;
+    paint();
+  }
+  function endDrag(){
+    if(!drag) return;
+    drag = null;
+    if(bar) bar.classList.remove('drag');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function(){ if(bar) bar.classList.remove('show'); }, hold);
+  }
+  function init(){
+    bar = document.getElementById('asb');
+    if(!bar) return;
+    hold = msOf('--sb-hold', 900);
+    bind();
+    bar.addEventListener('pointerdown', startDrag);
+    bar.addEventListener('pointermove', moveDrag);
+    bar.addEventListener('pointerup', endDrag);
+    bar.addEventListener('pointercancel', endDrag);
+    bar.addEventListener('pointerenter', function(){ bar.classList.add('hot'); });
+    bar.addEventListener('pointerleave', function(){ if(!drag) bar.classList.remove('hot'); });
+    window.addEventListener('resize', function(){ if(bar.classList.contains('show')) paint(); });
+  }
+  return { init: init, bind: bind, hide: hide, paint: paint };
+})();
+
+/* ---------- 搜索浮层（2026-11-10 统一三端搜索交互） ----------
+   旧实现：输入框住在侧栏里，顶栏图标只能 focus() 它，手机上再顺手 toggleSidebar()。
+   可侧栏在手机上是个带全屏遮罩的抽屉（.sidebar-mask，z-index:90 + pointer-events:auto），
+   而结果列表渲染在 .stream 里——被压在遮罩底下：页面变灰、结果看不清也点不动。
+   现在搜索是一个锚在触发元素处的浮层：无 scrim、不跳转、不改 view，列表照常实时过滤。 */
+function placeSearchPop(trigger){
+  var pop = $('searchPop');
+  var vw = window.innerWidth, vh = window.innerHeight;
+  pop.style.visibility = 'hidden';
+  pop.classList.add('open');
+  var pw = pop.offsetWidth, ph = pop.offsetHeight;
+  var left, top, above = false;
+  if(vw <= 820){
+    // 手机：顶栏下沿一条通栏，指哪打哪，也不再借道抽屉。
+    // 用 offsetHeight 而不是 getBoundingClientRect：从抽屉里进来时顶栏正在 -100% 归位，
+    // 那一刻的 rect.bottom 还在屏幕外，浮层会贴到顶端。
+    left = 12;
+    top = $('appHeader').offsetHeight + 6;
+  } else {
+    var r = trigger ? trigger.getBoundingClientRect() : null;
+    left = r ? Math.min(Math.max(r.left, 12), vw - pw - 12) : (vw - pw - 12);
+    top = r ? r.bottom + 8 : 64;
+    if(r && top + ph > vh - 12){ top = Math.max(12, r.top - ph - 8); above = true; }   // 贴底则改向上弹
+  }
+  // 景深缩放的原点必须落在"贴着触发元素"的那条边：向下弹→从顶边长出来，向上弹→从底边
+  pop.style.transformOrigin = above ? '50% 100%' : '50% 0';
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+  pop.style.visibility = '';
+}
+/* fromDrawer=true：从侧栏那行进来的，先把抽屉收掉——它是入口，不是搜索的容器 */
+function openSearch(trigger, fromDrawer){
+  var pop = $('searchPop');
+  if(fromDrawer) closeSidebarMobile();
+  if(pop.classList.contains('open') && pop._trigger === (trigger || $('headerSearch'))){
+    closeSearch();                                   // 再点同一个入口 = 收起
+    return;
+  }
+  pop._trigger = trigger || $('headerSearch');
+  $('searchInput').value = searchTerm;
+  placeSearchPop(pop._trigger);
+  updateSearchState(searchTerm);
+  $('headerSearch').setAttribute('aria-expanded', 'true');
+  setTimeout(function(){
+    var inp = $('searchInput');
+    try{ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){}
+  }, 30);
+}
+function closeSearch(){
+  var pop = $('searchPop');
+  if(!pop.classList.contains('open')) return;
+  pop.classList.remove('open');
+  pop._trigger = null;
+  $('headerSearch').setAttribute('aria-expanded', 'false');
+}
+/* 有词时：清空钮出现、侧栏输入框转「已筛选」态、顶栏图标转青（提示列表正处于筛选态）。
+   两处输入（顶栏浮层 #searchInput / 侧栏 #sideSearch）共享同一个 searchTerm：
+   谁在打字，另一个只做镜像同步，绝不抢焦点。 */
+function updateSearchState(raw){
+  var v = (raw === undefined ? searchTerm : raw) || '';
+  var kw = v.trim();
+  $('searchClear').classList.toggle('show', !!v);
+  $('headerSearch').classList.toggle('active', !!kw);
+  var field = $('searchField');
+  if(field) field.classList.toggle('filled', !!kw);
+  var si = $('sideSearch');
+  if(si && document.activeElement !== si && si.value !== v) si.value = v;
+  var pop = $('searchPop');
+  if(pop && pop.classList.contains('open')){
+    var pi = $('searchInput');
+    if(pi && document.activeElement !== pi && pi.value !== v) pi.value = v;
+  }
+  var hits = document.querySelectorAll('#list .card').length;
+  $('searchHint').textContent = kw ? ('找到 ' + hits + ' 条 · Esc 关闭') : '输入即筛选 · Esc 关闭';
+}
+
+/* ---------- 渲染：卡片列表 ---------- */
+/* 展开卡片操作行（手机上点 ⋮ 用）。定时器挂在卡片元素上，重复点击只重置不叠加，
+   否则连点几次会出现「刚展开就被前一次的定时器收走」。
+   2026-11-10 修正：这里必须是真的 toggle——作者反馈「再点一次收不回去」。
+   同一次点击可能经 touchend 直绑与 click 委托两条路到达（防漂移的代价），
+   用 350ms 时间戳去重，保证两条路只算一次开关。 */
+function revealCardMenu(btn){
+  var card = btn && btn.closest ? btn.closest('.card') : null;
+  if(!card) return;
+  var now = Date.now();
+  if(card._menuStamp && now - card._menuStamp < 350) return;   // 同一击的重复派发
+  card._menuStamp = now;
+  if(card._menuTimer){ clearTimeout(card._menuTimer); card._menuTimer = 0; }
+  if(card.classList.contains('show-menu')){
+    card.classList.remove('show-menu');        // 再点一次 → 收起
+    return;
+  }
+  card.classList.add('show-menu');
+  card._menuTimer = setTimeout(function(){
+    card._menuTimer = 0;
+    card.classList.remove('show-menu');
+  }, 2500);
+}
+function renderList(){
+  // 任何重绘都视为就地编辑结束（#list 被整体替换，inline DOM 随之销毁）
+  inlineCardId = null;
+  var list = visibleCards();
+  var wrap = $('list');
+  if(list.length === 0){
+    var emptyMsg = view==='trash' ? '回收站是空的'
+                 : (searchTerm ? '没有匹配的 MEMO 和 #标签' : '还没有 MEMO');
+    wrap.innerHTML = '<div class="empty"><div class="big serif">'+emptyMsg+'</div>'
+      + (searchTerm ? '<div style="font-size:13px">换个词试试，或点顶栏搜索图标清空</div>' : '') + '</div>';
+    updateCollapseBtn();
+    return;
+  }
+  wrap.innerHTML = list.map(function(c){
+    var preview = renderContent(c.content);
+    var tags = c.tags.map(function(t){ return '<span class="tag-pill">#'+escapeHtml(t)+'</span>'; }).join('');
+    var isLong = c.content.length > 200;
+    var acts = view==='trash'
+      ? '<button type="button" data-act="restore" data-id="'+c.id+'">恢复</button><button type="button" data-act="purge" data-id="'+c.id+'">彻底删除</button>'
+      : '<button type="button" data-act="pin" data-id="'+c.id+'">'+(c.pinned?'取消置顶':'置顶')+'</button><button type="button" data-act="del" data-id="'+c.id+'">删除</button>';
+    var dotsSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
+    return '<div class="card'+(c.pinned?' pinned':'')+(view==='trash'?' trash':'')+'" data-id="'+c.id+'">'
+      + '<div class="card-face">'
+      + '<div class="meta">'
+      + '  <span class="meta-time">'+fmtDate(c.updated)+'</span>'
+      + '  <span class="meta-tools">'
+      + '    <span class="acts">'+acts+'</span>'
+      + '    <button type="button" class="meta-menu" aria-label="更多操作">'+dotsSvg+'</button>'
+      + '  </span>'
+      + '</div>'
+      + (tags ? '<div class="tags">'+tags+'</div>' : '')
+      + '<div class="body md'+(isLong?' truncated':'')+'">'+preview+'</div>'
+      + (isLong ? '<button type="button" class="expand">展开</button>' : '')
+      + '</div></div>';
+  }).join('');
+  // 双保险：给每个操作按钮直绑 click，不依赖整条列表的事件冒泡（防御某些渲染器事件委托失效）
+  // 触屏另绑 touchend：部分移动浏览器把合成的 click 派发到 .card 祖先而非按钮本身，
+  // 导致 [data-act] 分支进不去、反而打开就地编辑器。touchend 按坐标确认后直接执行，
+  // 并 preventDefault 阻止后续合成 click（配合 runCardAction 去重做双保险）。
+  Array.prototype.forEach.call(wrap.querySelectorAll('[data-act]'), function(b){
+    b.addEventListener('click', function(e){ e.stopPropagation(); runCardAction(b.dataset.act, b.dataset.id); });
+    b.addEventListener('touchend', function(e){
+      var t = e.changedTouches && e.changedTouches[0];
+      if(!t) return;
+      var hit = document.elementFromPoint(t.clientX, t.clientY);
+      if(!hit || (hit !== b && !b.contains(hit))) return;   // 落点已滑出按钮则不算点击
+      if(e.cancelable) e.preventDefault();
+      runCardAction(b.dataset.act, b.dataset.id);
+    }, { passive:false });
+  });
+  // ⋮ 会被同一类「触屏合成 click 的 target 漂移」吞掉（手机上曾出现点了没反应），
+  // 按同一套坐标确认做 touchend 直绑，不依赖冒泡。
+  Array.prototype.forEach.call(wrap.querySelectorAll('.meta-menu'), function(b){
+    b.addEventListener('click', function(e){ e.stopPropagation(); revealCardMenu(b); });
+    b.addEventListener('touchend', function(e){
+      var t = e.changedTouches && e.changedTouches[0];
+      if(!t) return;
+      var hit = document.elementFromPoint(t.clientX, t.clientY);
+      if(!hit || (hit !== b && !b.contains(hit))) return;
+      if(e.cancelable) e.preventDefault();
+      revealCardMenu(b);
+    }, { passive:false });
+  });
+  updateCollapseBtn();      // 重绘后同步悬浮收起钮（列表变了，展开的卡片可能已不在）
+  updateSearchState();      // 搜索命中数随列表刷新
+}
+
+/* ---------- 长 memo 展开 / 收起 ---------- */
+function toggleExpand(card){
+  if(!card) return;
+  var body = card.querySelector('.body');
+  var span = card.querySelector('.expand');
+  if(!body) return;
+  if(body.classList.contains('truncated')){
+    body.classList.remove('truncated'); body.classList.add('expanded');
+    if(span) span.textContent = '收起';
+  } else if(body.classList.contains('expanded')){
+    body.classList.add('truncated'); body.classList.remove('expanded');
+    if(span) span.textContent = '展开';
+  } else if(span){
+    // 有「展开」按钮但初始态没标 truncated（历史数据/异常渲染）→ 一律展开
+    body.classList.add('expanded');
+    span.textContent = '收起';
+  }
+  updateCollapseBtn();
+}
+
+/* ---------- 悬浮收起钮：只有「已展开且高过一屏」才出现 ----------
+   内容跨越多屏后，卡片顶部的「收起」早已滚出视口；这颗钮固定在右下角，
+   随时可按，收起后把卡片带回视口顶部。 */
+function updateCollapseBtn(){
+  var btn = $('cardCollapse');
+  if(!btn) return;
+  var body = document.querySelector('#list .card .body.expanded');
+  if(!body){ btn.classList.remove('show'); btn._card = null; return; }
+  var card = body.closest('.card');
+  var vh = window.innerHeight;
+  var r = card.getBoundingClientRect();
+  // 卡片本身是否跨屏：高度超过一屏，或高度超过 1.4 屏但顶部已滚出
+  var tall = r.height > vh * 0.92 || (r.height > vh * 0.6 && r.top < -40);
+  // 完全滚出视口（上方或下方）→ 收起钮没有意义，藏起来
+  var visible = r.bottom > 70 && r.top < vh - 80;
+  if(tall && visible){ btn._card = card; btn.classList.add('show'); }
+  else { btn._card = null; btn.classList.remove('show'); }
+}
+
+/* ---------- 渲染：标签列表 ---------- */
+function computeOrderedTags(){
+  var counts = {};
+  cards.filter(function(c){ return !c.deleted; }).forEach(function(c){ c.tags.forEach(function(t){ counts[t] = (counts[t]||0)+1; }); });
+  var saved = tagSortOrder.filter(function(t){ return counts[t]; });
+  var extra = Object.keys(counts).filter(function(t){ return tagSortOrder.indexOf(t) < 0; })
+    .sort(function(a,b){ return counts[b]-counts[a]; });
+  return saved.concat(extra);
+}
+function renderTags(){
+  var counts = {};
+  cards.filter(function(c){ return !c.deleted; }).forEach(function(c){ c.tags.forEach(function(t){ counts[t] = (counts[t]||0)+1; }); });
+  var ordered = computeOrderedTags();
+  var el = $('tagList');
+  if(ordered.length === 0){
+    el.innerHTML = '<li style="padding:8px 10px;font-size:13px;color:var(--muted)">暂无标签</li>';
+    return;
+  }
+  el.innerHTML = ordered.map(function(k, idx){
+    var isActive = activeTag === k;
+    var move = tagSortMode
+      ? '<span class="tag-move">'
+        + '<button type="button" data-dir="up" data-idx="'+idx+'" aria-label="上移">↑</button>'
+        + '<button type="button" data-dir="down" data-idx="'+idx+'" aria-label="下移">↓</button>'
+        + '</span>'
+      : '';
+    return '<li class="tag-item'+(isActive?' active':'')+(tagSortMode?' sortable':'')+'" data-tag="'+escapeHtml(k)+'">'
+      + '<span class="tag-dot"></span>'
+      + '<span class="tag-name">#'+escapeHtml(k)+'</span>'
+      + '<span class="tag-count">'+counts[k]+'</span>'
+      + move
+      + '</li>';
+  }).join('');
+}
+function reorderTag(idx, dir){
+  var ordered = computeOrderedTags();
+  var ni = dir === 'up' ? idx-1 : idx+1;
+  if(ni < 0 || ni >= ordered.length) return;
+  var tmp = ordered[idx]; ordered[idx] = ordered[ni]; ordered[ni] = tmp;
+  tagSortOrder = ordered; saveTagOrder(); renderTags();
+}
+
+/* ---------- 外观 / 深色模式（三态：跟随系统 / 浅色 / 深色） ---------- */
+function applyTheme(mode){
+  var de = document.documentElement;
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if(mode === 'dark'){ de.setAttribute('data-theme','dark'); meta.setAttribute('content','#16191c'); }
+  else if(mode === 'light'){ de.setAttribute('data-theme','light'); meta.setAttribute('content','#f5f3ee'); }
+  else { de.removeAttribute('data-theme'); // 跟随系统
+    meta.setAttribute('content', window.matchMedia('(prefers-color-scheme: dark)').matches ? '#16191c' : '#f5f3ee'); }
+  var opts = document.querySelectorAll('.theme-opt');
+  for(var i=0;i<opts.length;i++){ opts[i].classList.toggle('active', opts[i].getAttribute('data-theme-opt')===mode); }
+}
+function setTheme(mode){ try{ localStorage.setItem('leaf-theme', mode); }catch(e){} applyTheme(mode); }
+// 初始化：读 localStorage，默认 system
+applyTheme((function(){ try{ return localStorage.getItem('leaf-theme') || 'system'; }catch(e){ return 'system'; } })());
+// 系统主题变化时，仅跟随模式需同步 theme-color（避免重复调用 applyTheme 丢失手动选择）
+try{ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(){
+  if((localStorage.getItem('leaf-theme')||'system')==='system'){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', this.matches ? '#16191c' : '#f5f3ee');
+  }
+}); }catch(e){}
+
+/* ---------- 旧模态编辑器：作者 2026-11-09 主动废止 ----------
+   DOM / CSS / JS 保留但全局隐藏、永不调用（交互入口已全部改走 openInlineEditor）。
+   包含「下拉关闭」手势与「编辑/预览切换」「MD 开关」的底层实现，故不删代码以免丢能力；
+   当前行为上均已停用，需要恢复时去掉 CSS 的 .fab/.editor/.editor-mask 隐藏规则即可。 */
+function openEditor(id){
+  editingId = id; dirty = false;
+  if(id){ var c = cards.find(function(x){ return x.id===id; }); $('edTitle').textContent = '编辑 MEMO'; $('edInput').value = c ? c.content : ''; }
+  else { $('edTitle').textContent = '新建 MEMO'; $('edInput').value = ''; }
+  updateMdState();   // 全局开关由 leaf-md 持久化，模态不再重置
+  $('edInput').dispatchEvent(new InputEvent('input', {bubbles:true}));
+  $('editor').style.transform = '';
+  $('editor').classList.add('open');
+  $('editorMask').classList.add('show');
+  document.body.style.overflow = 'hidden';
+  closeSidebarMobile();
+  setTimeout(function(){ $('edInput').focus(); }, 320);
+  if(window.innerWidth <= 820) setMode('both');
+}
+function closeEditor(){
+  $('editor').classList.remove('open');
+  $('editor').style.transform = '';
+  $('editorMask').classList.remove('show');
+  $('editorMask').style.opacity = '';
+  document.body.style.overflow = '';
+  editingId = null; dirty = false;
+  if(typeof cardSwipe !== 'undefined') cardSwipe.fired = false;   // 关编辑器时顺手清掉"吞点击"标记，避免残留到回收站等其它视图
+}
+function setMode(mode){
+  $('modeTab').querySelectorAll('button').forEach(function(b){ b.classList.toggle('active', b.dataset.mode===mode); });
+  if(mode==='edit'){ $('edInput').classList.remove('hide'); $('edPreview').classList.add('hide'); }
+  else if(mode==='preview'){ $('edInput').classList.add('hide'); $('edPreview').classList.remove('hide'); }
+  else { $('edInput').classList.remove('hide'); $('edPreview').classList.remove('hide'); }
+}
+/* Markdown 开关状态（你已定下的功能，默认开） */
+var mdEnabled = true;
+function updateMdState(){
+  $('mdToggle').classList.toggle('on', mdEnabled);
+  $('edPreview').style.display = mdEnabled ? '' : 'none';
+  if(!mdEnabled){ setMode('edit'); }
+}
+function insertAtCursor(ta, text, selLen){
+  var s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
+  var before = v.slice(0, s), sel = v.slice(s, e) || '', after = v.slice(e);
+  var insert = text.replace('$SEL', sel);
+  ta.value = before + insert + after;
+  var pos = before.length + insert.length;
+  ta.focus();
+  ta.setSelectionRange(pos, pos);
+  ta.dispatchEvent(new InputEvent('input', {bubbles:true}));
+}
+function toggleSelectionWrap(ta, mark){
+  var s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
+  if(s===e){
+    var insert = mark + mark, p = s + mark.length;
+    ta.value = v.slice(0,s) + insert + v.slice(e);
+    ta.focus(); ta.setSelectionRange(p, p);
+  } else {
+    var sel = v.slice(s, e);
+    ta.value = v.slice(0,s) + mark + sel + mark + v.slice(e);
+    ta.focus(); ta.setSelectionRange(s + mark.length, e + mark.length);
+  }
+  ta.dispatchEvent(new InputEvent('input', {bubbles:true}));
+}
+/* ---------- 统一保存入口：composer / quick / inline / 模态四路共用 ----------
+   只管数据（IndexedDB + 重绘 + toast），不碰任何输入容器的开关状态。 */
+async function commitCard(content, editId){
+  var tags = extractTags(content), ts = now(), c;
+  if(editId){
+    c = cards.find(function(x){ return x.id===editId; });
+    if(c){ c.content = content; c.tags = tags; c.updated = ts; }
+  } else {
+    c = { id: uid(), content: content, tags: tags, created: ts, updated: ts, pinned:false, deleted:false };
+    cards.push(c);
+  }
+  await dbPut(c);
+  await refresh();
+  toast('已保存');
+  return c;
+}
+
+async function saveCard(){
+  try{
+    await commitCard($('edInput').value, editingId);
+    closeEditor();
+  }catch(e){
+    console.error('[Leaf] 保存失败:', e);
+    alert('保存失败：'+(e.message||'未知错误'));
+  }
+}
+
+/* ---------- 三端差异化输入（宽度断点 + pointer 能力，UA 不做布局分支） ---------- */
+function getMode(){
+  var w = window.innerWidth;
+  if(w <= 820) return 'phone';
+  if(w < 1200) return 'pad';
+  return 'desktop';
+}
+function autoGrow(ta, maxPx){
+  if(!ta) return;
+  ta.style.height = 'auto';
+  var h = Math.min(ta.scrollHeight || 40, maxPx || 320);
+  ta.style.height = (h > 40 ? h : 40) + 'px';
+}
+var imgTarget = null;
+var inlineCardId = null;
+
+/* 格式按钮共用：新 UI 传自己的 textarea，现有 .ed-* 工具栏的原绑定一行不改 */
+function applyFmt(ta, fmt){
+  if(fmt==='hash') insertAtCursor(ta, '#');
+  else if(fmt==='bold') toggleSelectionWrap(ta, '**');
+  else if(fmt==='list') insertAtCursor(ta, '\n- ');
+  else if(fmt==='img'){ imgTarget = ta; $('auxImgInput').click(); }
+}
+
+/* ---------- 全局 Markdown 渲染开关（2026-11-09 作者拍板：升级为单一全局开关） ----------
+   开 = 全站按 Markdown 渲染；关 = 纯文本（保留换行、HTML 转义防 XSS）。
+   一个状态 localStorage('leaf-md') 同时管五处：编辑栏实时预览 / 卡片列表 / 回顾 /
+   PDF 导出 / 图片导出。控件内置三套编辑栏的 MD 按钮，切换即时重绘且不销毁就地编辑器。
+   DOCX / Markdown / JSON 导出的是原文产物，本就无 Markdown 渲染，不受此开关影响。
+
+   统一渲染出口：所有「按当前开关显示内容」的地方都走这里。
+   关态用内联样式，保证导出文档（独立 HTML，无本站 CSS 变量）同样保留换行。 */
+function renderContent(src){
+  if(mdEnabled) return parseMarkdown(src || '');
+  return '<div class="plain-text" style="white-space:pre-wrap;word-break:break-word">'
+       + escapeHtml(src || '') + '</div>';
+}
+/* ---------- 单窗口即时渲染（编辑窗与预览窗合并，2026-11-09 本轮） ----------
+   镜像层 .lv-render 覆盖在透明 textarea 正下方。这里生成的 HTML 满足三条硬约束：
+   1) textContent 与输入 src 逐字符完全相同（含换行、含 Markdown 符号）；
+   2) 只使用零布局影响的样式（颜色 / 底色 / 描边 / 下划线 / 透明度），
+      绝不改 font-size / font-weight / font-family / 缩进 / margin / 行高；
+   3) textarea 从不重建、value 从不被本函数改写 → 光标、选区、输入法、
+      滚动位置全部由原生 textarea 连续保持。
+   块级重排（标题放大、列表缩进）交给已保存卡片 / 回顾 / 导出的 parseMarkdown()，
+   编辑窗内不做重排，这正是为了保住「光标与滚动连续」这一硬指标。 */
+function liveInline(s){
+  var out = '', i = 0, n = s.length, m, j, k;
+  while(i < n){
+    var c = s.charAt(i);
+    if(c === '`'){
+      j = s.indexOf('`', i+1);
+      if(j > i+1){
+        out += '<span class="lv-mark">`</span><span class="lv-code">'+escapeHtml(s.slice(i+1,j))+'</span><span class="lv-mark">`</span>';
+        i = j+1; continue;
+      }
+    }
+    if(c === '*' && s.charAt(i+1) === '*'){
+      j = s.indexOf('**', i+2);
+      if(j > i+2){
+        out += '<span class="lv-mark">**</span><span class="lv-b">'+escapeHtml(s.slice(i+2,j))+'</span><span class="lv-mark">**</span>';
+        i = j+2; continue;
+      }
+    }
+    if(c === '*'){
+      j = -1;
+      for(k = i+1; k < n; k++){ if(s.charAt(k) === '*'){ j = k; break; } }
+      if(j > i+1){
+        out += '<span class="lv-mark">*</span><span class="lv-i">'+escapeHtml(s.slice(i+1,j))+'</span><span class="lv-mark">*</span>';
+        i = j+1; continue;
+      }
+    }
+    if(c === '#'){
+      m = s.slice(i).match(/^#[A-Za-z0-9_\u4e00-\u9fa5]+/);
+      if(m){ out += '<span class="lv-tag">'+escapeHtml(m[0])+'</span>'; i += m[0].length; continue; }
+    }
+    if(c === '['){
+      var eb = s.indexOf(']', i+1);
+      if(eb > i+1 && s.charAt(eb+1) === '('){
+        var ep = s.indexOf(')', eb+2);
+        if(ep > eb+2){
+          out += '<span class="lv-mark">[</span><span class="lv-link">'+escapeHtml(s.slice(i+1,eb))+'</span>'
+               + '<span class="lv-mark">]('+escapeHtml(s.slice(eb+2,ep))+')</span>';
+          i = ep+1; continue;
+        }
+      }
+    }
+    out += escapeHtml(c); i++;
+  }
+  return out;
+}
+function liveLine(line){
+  var lead = '', body = line, cls = 'lv-t', m;
+  if((m = line.match(/^(\s{0,3})(#{1,6})(\s+)(.*)$/))){
+    lead = '<span class="lv-mark">'+escapeHtml(m[1]+m[2]+m[3])+'</span>'; body = m[4]; cls = 'lv-h';
+  } else if((m = line.match(/^(\s{0,3})(>)(\s?)(.*)$/))){
+    lead = '<span class="lv-mark">'+escapeHtml(m[1]+m[2]+m[3])+'</span>'; body = m[4]; cls = 'lv-q';
+  } else if((m = line.match(/^(\s{0,3})([-*+]|\d+\.)(\s+)(.*)$/))){
+    lead = '<span class="lv-mark">'+escapeHtml(m[1]+m[2]+m[3])+'</span>'; body = m[4];
+  } else if((m = line.match(/^(\s{0,3})(\[[ xX]\])(\s+)(.*)$/))){
+    lead = '<span class="lv-mark">'+escapeHtml(m[1]+m[2]+m[3])+'</span>'; body = m[4];
+  }
+  return lead + '<span class="'+cls+'">'+liveInline(body)+'</span>';
+}
+function renderInlineLive(src){
+  var s = String(src == null ? '' : src);
+  if(!s) return '';                       // 空窗口不产生任何 DOM，保持干净
+  return s.split('\n').map(liveLine).join('\n');
+}
+/* 镜像层滚动跟随：textarea 是唯一可滚动元素，把它的 scrollTop 同步给镜像层 */
+function syncLiveScroll(ta){
+  if(!ta || !ta.parentNode || !ta.parentNode.querySelector) return;
+  var box = ta.parentNode.querySelector('.lv-render');
+  if(box) box.scrollTop = ta.scrollTop;
+}
+function renderMdPreview(ta, box){
+  if(!box) return;
+  var v = (ta && ta.value) ? ta.value : '';
+  try{ box.innerHTML = renderInlineLive(v); }
+  catch(err){ box.textContent = v; }        // 异常：渲染失败也不让编辑窗空白
+  syncLiveScroll(ta);
+}
+/* dock 展开高度随输入框 / 预览变化，列表底部留白跟着走，避免最后一张卡片被压住 */
+function syncDockPadding(){
+  try{
+    var d = $('quickInput');
+    if(!d) return;
+    /* offsetHeight 不受展开动画的 translateY/scale 影响；用 getBoundingClientRect().top
+       会在动画途中量偏小，导致列表底部留白不够、最后一张卡片被面板吃掉。 */
+    var h = Math.round(d.offsetHeight) + 24;   // 面板高 + 底距 12 + 缓冲 12
+    if(h > 0) document.documentElement.style.setProperty('--dock-h', h + 'px');
+  }catch(e){}
+}
+function syncMdUI(){
+  Array.prototype.forEach.call(document.querySelectorAll('.md-sw'), function(b){
+    b.classList.toggle('on', mdEnabled);
+    b.setAttribute('aria-pressed', mdEnabled ? 'true' : 'false');
+  });
+  // MD 关 = 纯文本单窗口；MD 开 = 同窗口即时渲染。两者都是「一个窗口」
+  document.body.classList.toggle('md-off', !mdEnabled);
+  renderMdPreview($('cpInput'), $('cpPreview'));
+  renderMdPreview($('qiInput'), $('qiPreview'));
+  var il = document.querySelector('.inline-editor');
+  if(il) renderMdPreview(il.querySelector('.il-input'), il.querySelector('.lv-render'));
+  syncDockPadding();
+}
+/* 逐卡更新，不整体 renderList()，避免销毁正在进行的就地编辑；
+   回顾若正打开则重新抽一条；导出按调用时状态即时取，无需预先重绘。 */
+function syncGlobalMdRender(){
+  try{
+    Array.prototype.forEach.call(document.querySelectorAll('#list .card .body'), function(body){
+      var card = body.closest('.card');
+      if(!card) return;
+      var c = cards.find(function(x){ return x.id === card.dataset.id; });
+      if(c) body.innerHTML = renderContent(c.content);
+    });
+    if($('reviewMask').classList.contains('open')) showRandomReview();
+  }catch(e){ console.error('[Leaf] 全局渲染重绘失败:', e); }
+}
+function toggleMd(){
+  mdEnabled = !mdEnabled;
+  try{ localStorage.setItem('leaf-md', mdEnabled ? '1' : '0'); }catch(e){}
+  syncMdUI();            // 三套编辑栏按钮态 + 栏内实时预览
+  syncGlobalMdRender();  // 卡片列表 + 回顾
+}
+
+async function submitComposer(){
+  var ta = $('cpInput'), content = ta.value;
+  if(!content.trim()){ ta.focus(); return; }
+  try{
+    await commitCard(content, null);
+    ta.value = ''; autoGrow(ta, window.innerHeight*0.38); renderMdPreview(ta, $('cpPreview')); ta.focus();
+  }catch(e){ console.error('[Leaf] 发送失败:', e); alert('保存失败：'+(e.message||'未知错误')); }
+}
+async function submitQuick(){
+  var ta = $('qiInput'), content = ta.value;
+  if(!content.trim()){ collapseQuick(); return; }
+  try{
+    // 先清空收起再落库：避免「已保存」提示压在仍展开的输入框上
+    ta.value = ''; renderMdPreview(ta, $('qiPreview')); collapseQuick();
+    await commitCard(content, null);
+  }catch(e){ console.error('[Leaf] 速记失败:', e); alert('保存失败：'+(e.message||'未知错误')); }
+}
+/* FAB 主入口：点它以非线性动画唤出输入面板（不再是常驻输入框） */
+function expandQuick(){
+  var box = $('quickInput'), ta = $('qiInput');
+  box.classList.add('expanded');
+  document.body.classList.add('dock-open');
+  try{ ta.focus({preventScroll:true}); }catch(e){ try{ ta.focus(); }catch(e2){} }
+  autoGrow(ta, window.innerHeight*0.26);
+  syncDockPadding();
+  syncDockToViewport();
+  /* 展开动画结束后再量一次高度，覆盖预览 / 格式栏出现后的最终高度 */
+  if(window.requestAnimationFrame) requestAnimationFrame(function(){ syncDockPadding(); });
+  setTimeout(syncDockPadding, 420);
+}
+function collapseQuick(){
+  var box = $('quickInput'), ta = $('qiInput');
+  box.classList.remove('expanded'); box.style.bottom = '';
+  document.body.classList.remove('dock-open');
+  ta.style.height = ''; ta.blur();
+}
+/* 键盘弹起时把 dock 顶到键盘上方；iOS 12 无 visualViewport 时安全降级为浏览器默认行为 */
+function syncDockToViewport(){
+  if(!window.visualViewport) return;
+  try{
+    var vv = window.visualViewport;
+    var kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    $('quickInput').style.bottom = kb > 80 ? (kb + 12) + 'px' : '';   // 键盘上方仍保持悬浮间隙
+    syncDockPadding();
+  }catch(e){}
+}
+if(window.visualViewport){
+  try{
+    window.visualViewport.addEventListener('resize', syncDockToViewport);
+    window.visualViewport.addEventListener('scroll', syncDockToViewport);
+  }catch(e){}
+}
+
+/* ---------- 卡片就地编辑（三端通用） ---------- */
+function openInlineEditor(id){
+  closeInlineEditor();
+  var cardEl = null;
+  Array.prototype.forEach.call(document.querySelectorAll('#list .card'), function(el){
+    if(el.dataset.id === String(id)) cardEl = el;
+  });
+  var c = cards.find(function(x){ return x.id===id; });
+  if(!cardEl || !c) return;
+  cardEl.classList.add('editing');
+  var box = document.createElement('div');
+  box.className = 'inline-editor';
+  box.innerHTML = '<div class="lv-wrap">'
+    +   '<div class="lv-render" aria-hidden="true"></div>'
+    +   '<textarea class="il-input lv-input" placeholder=""></textarea>'
+    + '</div>'
+    + '<div class="il-bar">'
+    +   '<div class="il-fmt">'
+    +     '<button type="button" data-fmt="hash" title="标签">#</button>'
+    +     '<button type="button" data-fmt="bold" title="粗体"><b>B</b></button>'
+    +     '<button type="button" data-fmt="list" title="列表">≡</button>'
+    +     '<button type="button" data-fmt="img" title="插入本地图片">图片</button>'
+    +     '<button type="button" class="md-sw" data-md="1" title="Markdown 渲染 开/关（全局）" aria-pressed="true">MD</button>'
+    +   '</div>'
+    +   '<button type="button" class="il-cancel" data-il="cancel">取消</button>'
+    +   '<button type="button" class="il-save" data-il="save">保存</button>'
+    + '</div>';
+  cardEl.appendChild(box);
+  var ta = box.querySelector('.il-input'), pv = box.querySelector('.lv-render');
+  ta.value = c.content;
+  ta.addEventListener('input', function(){ autoGrow(ta, window.innerHeight*0.52); renderMdPreview(ta, pv); });
+  ta.addEventListener('scroll', function(){ syncLiveScroll(ta); });
+  box.addEventListener('click', function(e){
+    var m = e.target.closest('[data-md]');
+    if(m){ e.stopPropagation(); toggleMd(); return; }
+    var f = e.target.closest('[data-fmt]');
+    if(f){ e.stopPropagation(); applyFmt(ta, f.dataset.fmt); return; }
+    var a = e.target.closest('[data-il]');
+    if(a){ e.stopPropagation(); if(a.dataset.il==='cancel') closeInlineEditor(); else saveInline(); }
+  });
+  inlineCardId = id;
+  ta.focus();
+  autoGrow(ta, window.innerHeight*0.52);
+  /* JS 给 value 赋值后 selection 落在末尾，focus 时浏览器还会把 textarea 卷到最底，
+     于是打开一篇长文只看见结尾。显式把光标与滚动归零、并同步镜像层：从开头读起，
+     之后点哪改哪完全交给原生 textarea。 */
+  try{ ta.setSelectionRange(0, 0); }catch(e){}
+  ta.scrollTop = 0;
+  syncLiveScroll(ta);
+  syncMdUI();
+}
+function closeInlineEditor(){
+  var box = document.querySelector('.inline-editor');
+  if(box && box.parentNode) box.parentNode.removeChild(box);
+  var cardEl = document.querySelector('.card.editing');
+  if(cardEl) cardEl.classList.remove('editing');
+  inlineCardId = null;
+}
+async function saveInline(){
+  if(!inlineCardId) return;
+  var ta = document.querySelector('.inline-editor .il-input');
+  if(!ta) return;
+  try{
+    await commitCard(ta.value, inlineCardId);   // refresh() 重绘 #list，inline DOM 自然销毁
+  }catch(e){ console.error('[Leaf] 就地保存失败:', e); alert('保存失败：'+(e.message||'未知错误')); }
+}
+
+async function refresh(){ cards = await dbGetAll(); renderTags(); renderList(); updateNavState(); }
+
+/* ---------- 卡片操作 ---------- */
+async function delCard(id, hard){
+  var c = cards.find(function(x){ return x.id===id; }); if(!c) return;
+  if(hard){ await dbDelete(id); cards = cards.filter(function(x){ return x.id!==id; }); }
+  else { c.deleted = true; c.updated = now(); await dbPut(c); }
+  await refresh(); toast(hard ? '已彻底删除' : '已移入回收站');
+}
+async function restoreCard(id){ var c = cards.find(function(x){ return x.id===id; }); if(c){ c.deleted = false; c.updated = now(); await dbPut(c); await refresh(); toast('已恢复'); } }
+async function togglePin(id){ var c = cards.find(function(x){ return x.id===id; }); if(c){ c.pinned = !c.pinned; c.updated = now(); await dbPut(c); await refresh(); } }
+
+  // 卡片操作统一入口：按钮直绑与 #list 委托共用，避免重复分支
+  // 触屏上 touchend 直绑与浏览器随后合成的 click 会先后到达；400ms 内同一动作去重，
+  // 避免「恢复 / 彻底删除」被执行两次（第二次时条目已移出视图，会误伤别的卡片）。
+  var lastCardAction = { key:'', t:0 };
+  function runCardAction(act, id){
+    var key = act + '|' + id, t = Date.now();
+    if(lastCardAction.key === key && t - lastCardAction.t < 400) return;
+    lastCardAction = { key:key, t:t };
+    if(act==='del') delCard(id,false);
+    else if(act==='purge') delCard(id,true);
+    else if(act==='restore') restoreCard(id);
+    else if(act==='pin') togglePin(id);
+  }
+
+/* ---------- 每日一叶 ---------- */
+function reviewPool(){ return cards.filter(function(c){ return !c.deleted && c.content.trim().length > 0; }); }
+function showRandomReview(){
+  var pool = reviewPool();
+  if(pool.length === 0){ $('reviewBody').textContent=''; $('reviewMeta').textContent='还没有可回顾的 MEMO'; return; }
+  var c = pool[Math.floor(Math.random()*pool.length)];
+  var days = Math.max(0, Math.round((now()-c.created)/86400000));
+  $('reviewMeta').innerHTML = '<span>'+fmtDate(c.created)+'</span> · '+(days===0?'今天':days+' 天前')
+    + (c.tags.length ? ' · '+c.tags.map(function(t){ return '#'+escapeHtml(t); }).join(' ') : '');
+  $('reviewBody').innerHTML = renderContent(c.content);
+}
+function openReview(trigger){ if(reviewPool().length===0){ toast('还没有可回顾的 MEMO'); return; } showRandomReview(); openLayer('reviewMask', trigger); }
+function closeReview(){ closeLayer('reviewMask'); }
+
+/* ---------- 一言彩蛋 ---------- */
+var YIYAN_LINES = [
+  "记录不是为了记录，出去浪才是正经事儿！（火锅好吃～o(^▽^)o）",
+  "为了打卡而记录？在咱这儿没有的事儿～(o^з^o)💞",
+  "谁说记录要一个灵感都不错过？制作组第一个不同意！（喵！ヽ(`Д´)ﾉ）",
+  "要是我的每一个灵感都要被记录，那我的手机可第一个不同意，因为它吃不下啦！！！(✋ˇ-ˇ)",
+  "如果你是为了「记录想法的川流」，那这未免有点太漫长了……Σ(っ°Д°;)っ",
+  "你想啥时候来都可以，我才不会像别人一样逼着你～哼～<(｀^´)>",
+];
+var YIYAN_KAOMOJI = ["o(^▽^)o","(o^з^o)","ヽ(`Д´)ﾉ","(✋ˇ-ˇ)","Σ(っ°Д°;)っ","<(｀^´)>","(｀・ω・´)","ヾ(≧▽≦*)o"];
+/* 规则（作者 2026-11-20 定）：
+   · 每次手势（FAB 上滑 / Logo 双击·长按）彩蛋都会浮现，抽空白也算一次浮现；
+   · 「一天 2 次」指 2 次正经文案，不是 2 次手势 —— 计数只在抽中文案时 +1；
+   · 出过一次文案后 20 秒内不再出文案（不能「立刻」再来）；
+   · 2 次用满或冷却中，抽取池里就只剩空白 / 颜文字 / 🌕，空白始终占最大头，
+     刻意不让人养成天天刷彩蛋的习惯。 */
+var YIYAN_DAILY_LIMIT = 2, YIYAN_COOLDOWN = 20000;
+function yiyanTodayKey(){ var d = new Date(); return 'leaf_yiyan_'+d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+function yiyanLastKey(){ return yiyanTodayKey()+'_last'; }
+function yiyanCount(){ try{ return parseInt(localStorage.getItem(yiyanTodayKey())||'0',10) || 0; }catch(e){ return 0; } }
+function yiyanLastAt(){ try{ return parseInt(localStorage.getItem(yiyanLastKey())||'0',10) || 0; }catch(e){ return 0; } }
+function yiyanMarkLine(){
+  try{
+    localStorage.setItem(yiyanTodayKey(), String(yiyanCount()+1));
+    localStorage.setItem(yiyanLastKey(), String(Date.now()));
+  }catch(e){}
+}
+function yiyanPick(){
+  var canLine = yiyanCount() < YIYAN_DAILY_LIMIT && (Date.now() - yiyanLastAt()) >= YIYAN_COOLDOWN;
+  var r = Math.random();
+  if(canLine){
+    if(r < 0.60) return {text:'', empty:true};
+    if(r < 0.72) return {text:'🌕', empty:false};
+    if(r < 0.90) return {text:YIYAN_KAOMOJI[Math.floor(Math.random()*YIYAN_KAOMOJI.length)], empty:false};
+    yiyanMarkLine();                                            // 只有真正抽中文案才记账 + 打冷却戳
+    return {text:YIYAN_LINES[Math.floor(Math.random()*YIYAN_LINES.length)], empty:false};
+  }
+  /* 文案不可出（冷却中或当日已满）：原本留给文案的 10% 并入空白，空白仍是最大头 */
+  if(r < 0.70) return {text:'', empty:true};
+  if(r < 0.82) return {text:'🌕', empty:false};
+  return {text:YIYAN_KAOMOJI[Math.floor(Math.random()*YIYAN_KAOMOJI.length)], empty:false};
+}
+function showYiyan(){
+  var pick = yiyanPick();
+  var el = $('yiyanText'); el.textContent = pick.text; el.classList.toggle('empty', !!pick.empty);
+  openLayer('yiyanMask');
+}
+function tryYiyan(){ showYiyan(); }
+
+/* ---------- 导入 / 导出 ---------- */
+function triggerDownload(blob, name){
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 100);
+}
+function exportPDF(){
+  var list = cards.filter(function(c){ return !c.deleted; });
+  if(!list.length){ toast('没有可导出的 MEMO'); return; }
+  var html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
+    + 'body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;padding:40px;color:#1f1f1f;line-height:1.8;font-size:14px}'
+    + 'h1{font-family:"Optima","Palatino Linotype","Palatino","Candara","Songti SC",Georgia,"Times New Roman",serif;color:#2f9e9e;border-bottom:1px solid #ddd;padding-bottom:8px}'
+    + '.memo{page-break-inside:avoid;margin-bottom:20px;padding:18px;border-radius:2px;background:#fff;border:1px solid #e6e1d6;box-shadow:0 8px 20px -8px rgba(58,52,40,0.18)}'
+    + '.memo-meta{font-size:11.5px;color:#999;margin-bottom:8px}'
+    + '.memo-tags span{display:inline-block;background:#e0f4f4;color:#2f9e9e;padding:2px 10px;border-radius:2px;font-size:11.5px;margin-right:4px}'
+    + '.md code{background:#f2f8f8;padding:.1em .4em;border-radius:1px;font-size:.9em}.md pre{background:#f2f8f8;padding:12px;border-radius:2px;overflow-x:auto}'
+    + '.md blockquote{border-left:3px solid #2f9e9e;padding-left:12px;color:#666}@media print{body{padding:20px}}</style></head><body>';
+  html += '<h1>Leaf 导出 · '+list.length+' 条 MEMO</h1>';
+  for(var ci=0;ci<list.length;ci++){
+    var c = list[ci];
+    html += '<div class="memo"><div class="memo-meta">'+fmtDate(c.updated)+(c.pinned?' · 置顶':'')+'</div>'
+      + '<div class="md">'+renderContent(c.content)+'</div>'
+      + (c.tags.length ? '<div class="memo-tags">'+c.tags.map(function(t){ return '<span>#'+escapeHtml(t)+'</span>'; }).join('')+'</div>' : '') + '</div>';
+  }
+  html += '<p style="color:#999;font-size:11px;margin-top:40px">由 Leaf 导出</p></body></html>';
+  var w = window.open('', '_blank');
+  if(w){ w.document.write(html); w.document.close(); setTimeout(function(){ w.print(); }, 300); }
+  else alert('无法打开打印窗口');
+}
+function crc32(){
+  var t = [];
+  for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c = c&1 ? 0xedb88320 ^ (c>>>1) : c>>>1; t[n]=c>>>0; }
+  return function(buf){ var c=0xffffffff; for(var i=0;i<buf.length;i++) c = t[(c^buf[i])&0xff] ^ (c>>>8); return (c^0xffffffff)>>>0; };
+}
+function exportDocx(){
+  var list = cards.filter(function(c){ return !c.deleted; });
+  if(!list.length){ toast('没有可导出的 MEMO'); return; }
+  var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+  var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  var body = '';
+  for(var di=0;di<list.length;di++){
+    var c = list[di];
+    var text = c.content.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    body += '<w:p><w:pPr><w:pStyle w:val="Memo"/></w:pPr><w:r><w:t>'+fmtDate(c.updated)+(c.pinned?' · 置顶':'')+'</w:t></w:r></w:p>';
+    body += '<w:p><w:pPr><w:pStyle w:val="Body"/></w:pPr><w:r><w:t xml:space="preserve">'+text+'</w:t></w:r></w:p>';
+    if(c.tags.length) body += '<w:p><w:pPr><w:pStyle w:val="Tags"/></w:pPr><w:r><w:t>#'+c.tags.map(function(t){ return escapeHtml(t); }).join(' ')+'</w:t></w:r></w:p>';
+    body += '<w:p/>';
+  }
+  var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="240" w:after="240"/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr><w:t>Leaf 导出 · '+list.length+' 条 MEMO</t></w:r></w:p>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>';
+  var crc = crc32(), enc = new TextEncoder();
+  function zipFile(path, content){
+    var data = typeof content === 'string' ? enc.encode(content) : content;
+    var name = enc.encode(path), sum = crc(data);
+    var lh = new DataView(new ArrayBuffer(30+name.length));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0,true); lh.setUint16(8,0,true); lh.setUint16(10,0,true); lh.setUint16(12,0,true);
+    lh.setUint32(14,sum,true); lh.setUint32(18,data.length,true); lh.setUint32(22,data.length,true); lh.setUint16(26,name.length,true); lh.setUint16(28,0,true);
+    var lhB = new Uint8Array(lh.buffer), rec = new Uint8Array(lhB.length+name.length+data.length);
+    rec.set(lhB,0); rec.set(name,lhB.length); rec.set(data,lhB.length+name.length);
+    var ch = new DataView(new ArrayBuffer(46+name.length));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0,true); ch.setUint16(10,0,true); ch.setUint16(12,0,true);
+    ch.setUint32(14,sum,true); ch.setUint32(18,data.length,true); ch.setUint32(22,data.length,true); ch.setUint16(26,name.length,true); ch.setUint16(28,0,true);
+    ch.setUint16(38,0,true);
+    var chB = new Uint8Array(ch.buffer), chRec = new Uint8Array(chB.length+name.length); chRec.set(chB,0); chRec.set(name,chB.length);
+    return { rec: rec, chRec: chRec, size: rec.length };
+  }
+  var files = [zipFile('[Content_Types].xml', ct), zipFile('_rels/.rels', rels), zipFile('word/document.xml', doc)];
+  var offset = 0; for(var fi=0;fi<files.length;fi++) offset += files[fi].size;
+  var central = files.map(function(f){ return f.chRec; }), cdSize = central.reduce(function(a,c){ return a+c.length; }, 0);
+  var eo = new DataView(new ArrayBuffer(22));
+  eo.setUint32(0,0x06054b50,true); eo.setUint16(4,0,true); eo.setUint16(6,0,true); eo.setUint16(8,files.length,true); eo.setUint16(10,files.length,true); eo.setUint32(12,cdSize,true); eo.setUint32(16,offset,true); eo.setUint16(20,0,true);
+  var all = files.map(function(f){ return f.rec; }).concat(central).concat([new Uint8Array(eo.buffer)]);
+  var total = all.reduce(function(a,c){ return a+c.length; }, 0), out = new Uint8Array(total), pos = 0;
+  for(var ai=0;ai<all.length;ai++){ out.set(all[ai],pos); pos += all[ai].length; }
+  triggerDownload(new Blob([out], {type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}), 'leaf-memos.docx');
+  toast('已导出 Word');
+}
+function exportImage(){
+  var list = cards.filter(function(c){ return !c.deleted; });
+  if(!list.length){ toast('没有可导出的 MEMO'); return; }
+  var single = list.length === 1;
+  var cardToHtml = function(c){
+    var meta = fmtDate(c.updated) + (c.pinned?' · 置顶':'');
+    var tags = c.tags.length ? '<div style="display:flex;flex-wrap:wrap;margin-top:8px">'+c.tags.map(function(t){ return '<span style="background:#e0f4f4;color:#2f9e9e;padding:2px 10px;border-radius:2px;font-size:11px;margin-right:4px;margin-bottom:4px">#'+escapeHtml(t)+'</span>'; }).join('')+'</div>' : '';
+    return '<div style="background:#fff;border-radius:2px;padding:18px;margin-bottom:14px;border:1px solid #e6e1d6;box-shadow:0 8px 20px -8px rgba(58,52,40,0.18)"><div style="font-size:11.5px;color:#999;margin-bottom:8px;display:flex;justify-content:space-between">'+meta+'<span>⋯</span></div><div style="font-size:14.5px;line-height:1.75;color:#1f1f1f">'+renderContent(c.content).replace(/<pre/g,'<pre style="background:#f2f8f8;padding:12px;border-radius:2px;overflow-x:auto;font-size:13px"').replace(/<code/g,'<code style="background:#f2f8f8;padding:1px 5px;border-radius:1px;font-size:.9em"')+'</div>'+tags+'</div>';
+  };
+  var header = '<div style="text-align:center;margin-bottom:18px"><span style="font-family:\'Optima\',\'Palatino Linotype\',\'Palatino\',\'Candara\',\'Songti SC\',Georgia,\'Times New Roman\',serif;font-size:20px;font-weight:700;color:#2f9e9e">leaf.</span><span style="font-size:12px;color:#999;margin-left:8px">MEMO · '+list.length+'</span></div>';
+  var footer = '<div style="text-align:center;color:#bbb;font-size:10px;margin-top:16px">由 Leaf 导出</div>';
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="'+(single?520:720)+'" height="'+(single?400:900)+'"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="font-family:-apple-system,PingFang SC,Microsoft YaHei,sans-serif;padding:24px;background:#ffffff">'+header+list.map(cardToHtml).join('')+footer+'</div></foreignObject></svg>';
+  var url = URL.createObjectURL(new Blob([svg], {type:'image/svg+xml;charset=utf-8'}));
+  var img = new Image();
+  img.onload = function(){
+    var W = single ? 1040 : 1440, H = single ? 800 : 1800, canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H; var ctx = canvas.getContext('2d'); ctx.scale(2,2); ctx.drawImage(img, 0, 0, W/2, H/2);
+    URL.revokeObjectURL(url);
+    canvas.toBlob(function(b){ triggerDownload(b, 'leaf-export.png'); toast('已导出图片'); }, 'image/png');
+  };
+  img.src = url;
+}
+function exportJSON(){
+  var data = JSON.stringify(cards.filter(function(c){ return !c.deleted; }), null, 2);
+  triggerDownload(new Blob([data], {type:'application/json'}), 'leaf-'+Date.now()+'.json');
+  toast('已导出 JSON');
+}
+function importJSON(file){
+  var reader = new FileReader();
+  reader.onload = async function(){
+    try{
+      var arr = JSON.parse(reader.result);
+      if(!Array.isArray(arr)) throw 0;
+      for(var ii=0;ii<arr.length;ii++){
+        var c = arr[ii];
+        if(!c.id) c.id = uid();
+        if(typeof c.content!=='string') c.content='';
+        c.tags = extractTags(c.content); c.created=c.created||now(); c.updated=c.updated||now();
+        c.pinned=!!c.pinned; c.deleted=false; await dbPut(c);
+      }
+      await refresh(); toast('已导入 '+arr.length+' 条 MEMO');
+    }catch(e){ alert('导入失败：JSON 格式不正确'); }
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- 导出 / 导入 Markdown ---------- */
+function exportMarkdown(){
+  var list = cards.filter(function(c){ return !c.deleted; });
+  if(!list.length){ toast('没有可导出的 MEMO'); return; }
+  var parts = list.map(function(c){
+    var head = '## MEMO · ' + new Date(c.created).toLocaleString('zh-CN');
+    return head + '\n\n' + c.content + '\n';
+  });
+  var md = '# Leaf MEMO 导出\n\n> 由 Leaf. 导出 · ' + new Date().toLocaleString('zh-CN') + '\n\n' + parts.join('\n---\n\n');
+  triggerDownload(new Blob([md], {type:'text/markdown;charset=utf-8'}), 'leaf-'+Date.now()+'.md');
+  toast('已导出 Markdown');
+}
+function importMarkdown(file){
+  var reader = new FileReader();
+  reader.onload = async function(){
+    try{
+      var text = reader.result;
+      // 按一级/二级标题 + 分隔线拆分成多条卡片
+      var raw = text.split(/\n\s*(?:---+|# .*|## .*)\s*\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+      if(!raw.length) raw = [text.trim()];
+      var added = 0;
+      for(var i=0;i<raw.length;i++){
+        var content = raw[i];
+        if(!content) continue;
+        var c = { id: uid(), content: content, tags: extractTags(content), created: now(), updated: now(), pinned:false, deleted:false };
+        await dbPut(c); added++;
+      }
+      await refresh(); toast('已导入 '+added+' 条 MEMO');
+    }catch(e){ alert('导入失败：Markdown 解析出错'); }
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- 提示 ---------- */
+var toastTimer;
+function toast(msg){ var t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 1600); }
+
+/* ---------- 侧栏：三端统一开关 + 手机贴左缘滑出 / 收起手势 ----------
+   此前失灵的四个根因（均由真事件实证复现，见交接文档第 19 节）：
+   ① threshold 在脚本加载时按初始 innerWidth 算一次，桌面加载后缩到手机时
+      阈值仍是 288px，375px 屏永远滑不到 → 改为每次手势按当前视口动态计算；
+   ② handleTouchMove 写下的 inline transition:none / transform / mask.opacity
+      从不清除，openSidebar() 只加 class → CSS 过渡被 inline 永久覆盖，开合硬跳变；
+      改为统一出口 setSidebar()，切换前先 clearSwipeInline() 交还控制权；
+   ③ 起步抖动判定 |dy|>|dx|*1.5 且 dx<0 立刻把 tracking 置 false、不可恢复；
+      改为 6px 起步容差 + 轴向锁定，且不再因轻微左偏杀死手势；
+   ④ handleTouchStart 在侧栏打开时直接 return，导致无法用手势收起；
+      改为打开态接受「任意位置左滑」收起。 */
+var EDGE = 60;   /* 贴靠左侧边缘的触发带（关闭态只认这一带） */
+var swipeState = { startX:0, startY:0, currentX:0, tracking:false, axis:null, wasOpen:false, threshold:0 };
+function swipeThreshold(){
+  return Math.min(Math.max(window.innerWidth * 0.12, 36), 96);
+}
+function clearSwipeInline(){
+  var sb = $('sidebar'), mk = $('sidebarMask');
+  sb.style.transition = ''; sb.style.transform = ''; sb.style.boxShadow = '';
+  mk.style.opacity = ''; mk.style.pointerEvents = ''; mk.style.transition = '';
+}
+function resetSwipe(){ clearSwipeInline(); }
+/* 景深进度：写 body 的 --sbp（0→1），由 CSS 让 .stream / .app-header 后缩 + 渐隐。
+   dragging=true 时挂 body.sb-dragging 关掉过渡（跟手）；
+   松手时先摘掉该 class、下一帧再改值，保证「页面缓缓退出」一定走动画而不是硬跳。 */
+function setDepth(p, dragging){
+  var b = document.body;
+  b.style.setProperty('--sbp', String(p));
+  if(dragging) b.classList.add('sb-dragging');
+  else b.classList.remove('sb-dragging');
+}
+function animateDepth(p){
+  var b = document.body;
+  b.classList.remove('sb-dragging');
+  requestAnimationFrame(function(){ b.style.setProperty('--sbp', String(p)); });
+}
+/* 三端唯一状态出口：手机抽屉与桌面 / Pad 常驻侧栏共用同一组状态类 */
+function setSidebar(open){
+  clearSwipeInline();                       // 先清 inline，CSS 过渡才能生效（无跳变）
+  if(open) closeSearch();                   // 抽屉浮在搜索层下面，开着会被压住 → 先收起
+  var sb = $('sidebar'), mk = $('sidebarMask');
+  if(open){ sb.classList.add('open'); mk.classList.add('show'); }
+  else    { sb.classList.remove('open'); mk.classList.remove('show'); }
+  if(window.innerWidth <= 820){
+    // 方案 B：顶栏不再收起，只随 --sbp 退到景深层（见 CSS .app-header 注释）
+    animateDepth(open ? 1 : 0);             // 页面后缩渐隐 / 复位
+  } else {
+    document.body.style.setProperty('--sbp', '0');   // 桌面侧栏常驻，没有景深
+  }
+  updateFabVisibility();
+}
+function openSidebar(){ setSidebar(true); }
+function closeSidebar(){ setSidebar(false); }
+function toggleSidebar(){ setSidebar(!$('sidebar').classList.contains('open')); }
+function closeSidebarMobile(){ if(window.innerWidth <= 820) setSidebar(false); }
+/* 桌面端侧栏收起 / 展开（仅 ≥821px 生效；手机沿用上方抽屉 setSidebar）。
+   折叠 = 侧栏宽度归零、主区占满；开关图标随状态翻转（‹ 收起 / › 展开）。 */
+var sbCollapsed = false;
+function setSidebarCollapsed(c){
+  sbCollapsed = !!c;
+  var app = document.getElementById('app');
+  if(app) app.classList.toggle('sb-collapsed', sbCollapsed);
+  updateSidebarToggle();
+}
+function toggleSidebarCollapsed(){ setSidebarCollapsed(!sbCollapsed); }
+function updateSidebarToggle(){
+  var btn = document.getElementById('sidebarToggle'); if(!btn) return;
+  // 图标恒定是三条杠（与手机端同一个），只换语义标签——不再让箭头左右翻转，
+  // 否则展开时朝左、收起后朝右，看起来像按钮跑到了另一侧。
+  btn.setAttribute('aria-label', sbCollapsed ? '展开侧栏' : '收起侧栏');
+  btn.setAttribute('title', sbCollapsed ? '展开侧栏' : '收起侧栏');
+  btn.setAttribute('aria-expanded', sbCollapsed ? 'false' : 'true');
+  btn.classList.toggle('is-collapsed', sbCollapsed);
+}
+
+function handleTouchStart(e){
+  if(window.innerWidth > 820) return;       // 桌面 / Pad：侧栏常驻，不接管手势
+  var t = e.touches[0]; if(!t) return;
+  /* 可交互控件上不启动左缘手势：回收站「恢复」按钮落在 x=34~60 的触发带内，
+     一旦被接管，handleTouchMove 的 preventDefault 会吞掉浏览器合成的 click。 */
+  var tgt = e.target;
+  if(tgt && tgt.closest && tgt.closest(
+      'button, a, input, textarea, select, [data-act], [data-il], [data-fmt], [data-md], .inline-editor, .modal, .modal-mask')) return;
+  swipeState.wasOpen = $('sidebar').classList.contains('open');
+  if(!swipeState.wasOpen && t.clientX > EDGE) return;
+  swipeState.startX = t.clientX; swipeState.startY = t.clientY;
+  swipeState.currentX = 0; swipeState.axis = null;
+  swipeState.threshold = swipeThreshold();  // 动态阈值，视口变化后不再失效
+  swipeState.tracking = true;
+}
+function handleTouchMove(e){
+  if(!swipeState.tracking) return;
+  var t = e.touches[0]; if(!t) return;
+  var dx = t.clientX - swipeState.startX, dy = t.clientY - swipeState.startY;
+  if(swipeState.axis === null){
+    if(Math.abs(dx) < 6 && Math.abs(dy) < 6) return;   // 起步抖动容差
+    swipeState.axis = Math.abs(dy) > Math.abs(dx) * 1.5 ? 'v' : 'h';
+    if(swipeState.axis === 'v'){ swipeState.tracking = false; resetSwipe(); return; }
+  }
+  if(swipeState.axis !== 'h') return;
+  var th = swipeState.threshold, sb = $('sidebar'), mk = $('sidebarMask'), eff, progress;
+  if(swipeState.wasOpen){                     // 打开态：左滑收起
+    eff = Math.min(Math.max(-dx, 0), th); progress = 1 - eff / th;
+  } else {                                   // 关闭态：右滑展开
+    eff = Math.min(Math.max(dx, 0), th);  progress = eff / th;
+  }
+  e.preventDefault();
+  swipeState.currentX = dx;
+  sb.style.transition = 'transform 0s, box-shadow .22s cubic-bezier(.2,0,0,1)';
+  sb.style.transform = 'translateX(' + (-(1-progress)*100) + '%)';
+  sb.style.boxShadow = progress > 0 ? 'var(--drawer-shadow)' : '';   // 侧栏以「带阴影的纸」推入
+  mk.style.transition = 'none';
+  /* 与 .sidebar-mask.show 的终值一致（opacity 终点就是 1，压暗由背景色的 --lp-dim 承担）。
+     旧写法 progress * 0.25 是"背景 alpha .25 时代"的残留：拖到头只有 0.25，
+     松手后 CSS 接管跳到 1 —— 遮罩在松手瞬间变暗 4 倍，连带 backdrop 磨砂也显得
+     "放手才真正糊上"。现在拖动全程 = 松手之后，所见即所得。 */
+  mk.style.opacity = String(progress);
+  mk.style.pointerEvents = 'none';
+  setDepth(progress, true);                                   // 页面随手指后缩渐隐
+}
+function handleTouchEnd(e){
+  if(!swipeState.tracking) return;
+  swipeState.tracking = false;
+  var th = swipeState.threshold, dx = swipeState.currentX;
+  var commit = swipeState.wasOpen ? (dx <= -th*0.5) : (dx >= th*0.5);
+  if(commit) setSidebar(!swipeState.wasOpen);           // 展开 / 收起
+  else setSidebar(swipeState.wasOpen);                  // 回弹到原状态，平滑归位
+}
+
+/* ---------- MD1 弹窗层：统一的触发 / 展示 / 关闭 / 异常 ----------
+   四个弹窗（设置 / 关于 / 回顾 / 一言）共用 .open / .closing 两个状态类，
+   共用同一组动效 token、同一 scrim、同一关闭途径（Esc / 点遮罩 / 关闭按钮）。
+   异常场景在这里一次性收口：
+     · 重复触发同一弹窗 → 不重入
+     · 动画进行中再次触发 → 先撤 closing 再重新入场，不叠加 scrim
+     · 打开新弹窗 → 旧弹窗播退场（互斥），不硬切、不叠两层遮罩
+     · reduced-motion → 立即关闭，不播动画
+     · 空数据 → 由 openReview() 拦截，不打开弹窗 */
+var LAYER_IDS = ['settingsMask','aboutMask','reviewMask','yiyanMask'];
+function isReducedMotion(){
+  try{ return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  catch(e){ return false; }
+}
+function layerOpen(id){ var m = $(id); return !!(m && m.classList.contains('open')); }
+function forceCloseLayer(id){ var m = $(id); if(m) m.classList.remove('open','closing'); }
+function resetLayerScroll(m){
+  /* display:none↔flex 不重建 DOM，上次关闭时的滚动位置会保留，
+     导致「一打开就停在半截、标题像悬浮」。每次打开回到顶部。 */
+  var body = m.querySelector('.modal-body');
+  if(body) body.scrollTop = 0;
+  if(m.scrollTop) m.scrollTop = 0;
+}
+/* 方向跟随：取触发元素中心，先判「横向侧边」再判「上下」。
+   用户语义是「侧边」(lateral)：位于屏幕左 / 右区域的触发点 → 左 / 右抽屉；
+   只有落在中间竖带（既不在左也不在右）的触发点，才按上 / 下判定（顶 / 底 sheet）。
+   这样左 / 右侧栏里的所有入口（设置 / 每日一叶 / 关于，含底部 footer 项）统一从左侧浮现，
+   不会出现「同在侧栏、一个从左一个从底」的不一致。
+   getBoundingClientRect 是「相对视口」坐标，已自动计入任何祖先滚动容器的偏移，
+   触发点哪怕在滚动容器内也准；贴边时面板恰锚在那条边 → 永不溢出被裁切。 */
+function anchorFor(trigger){
+  if(!trigger || !trigger.getBoundingClientRect) return 'right';  // 兜底：默认右侧
+  var r = trigger.getBoundingClientRect();
+  if(!r.width && !r.height) return 'right';
+  var cx = r.left + r.width/2, cy = r.top + r.height/2;
+  var W = window.innerWidth || document.documentElement.clientWidth;
+  var H = window.innerHeight || document.documentElement.clientHeight;
+  var leftZone = W * 0.4, rightZone = W * 0.6;   // 左 / 右各 40%，中间 20% 走上下判定
+  if(cx <= leftZone) return 'left';
+  if(cx >= rightZone) return 'right';
+  return (cy <= H / 2) ? 'top' : 'bottom';        // 中间竖带：上半屏→顶，下半屏→底
+}
+function applyAnchor(m, trigger){
+  // 仅 .modal-mask 走方向跟随；yiyan 等居中彩蛋不受 anchor-* 影响
+  if(!m.classList.contains('modal-mask')) return;
+  var a;
+  // 嵌套触发：若触发元素位于某个「已打开面板」内部（如设置面板里的「关于 Leaf」），
+  // 沿用父面板的锚点，不再按屏幕坐标重算。否则在手机上父面板几乎占满屏宽，
+  // 内部按钮会落入中间竖带被判成上下，导致同一入口桌面从左、手机从底的不一致。
+  var host = (trigger && trigger.closest) ? trigger.closest('.modal-mask.open') : null;
+  if(host && host !== m && host.dataset.anchor){
+    a = host.dataset.anchor;
+  } else {
+    a = anchorFor(trigger);
+  }
+  m.classList.remove('anchor-left','anchor-right','anchor-top','anchor-bottom');
+  m.classList.add('anchor-' + a);
+  m.dataset.anchor = a;
+}
+function openLayer(id, trigger){
+  var m = $(id);
+  if(!m) return;
+  if(m._closeTimer){ clearTimeout(m._closeTimer); m._closeTimer = 0; }  // 撤销待执行的延迟关闭
+  if(m.classList.contains('open') && !m.classList.contains('closing')) return;  // 已打开：忽略重复触发
+  for(var i=0;i<LAYER_IDS.length;i++){
+    var o = LAYER_IDS[i];
+    if(o !== id && layerOpen(o)) closeLayer(o);        // 互斥：旧层播退场，不硬切
+  }
+  var reopening = m.classList.contains('closing');      // 退场动画中撤销关闭
+  m.classList.remove('closing');
+  if(reopening) m.classList.add('reop');               // 就地恢复，不再从视口外冲入
+  else m.classList.remove('reop');
+  applyAnchor(m, trigger);                              // 按触发点定方向
+  m.classList.add('open');
+  resetLayerScroll(m);
+}
+function closeLayer(id){
+  var m = $(id);
+  if(!m || !m.classList.contains('open') || m.classList.contains('closing')) return;
+  m.classList.add('closing');
+  if(m._closeTimer) clearTimeout(m._closeTimer);
+  m._closeTimer = setTimeout(function(){
+    m._closeTimer = 0;
+    m.classList.remove('open'); m.classList.remove('closing'); m.classList.remove('reop');
+  }, isReducedMotion() ? 0 : 320);   // 与 --lp-out 对齐，否则退场会被提前掐断
+}
+/* Esc 按 z-index 从高到低关闭最上层；返回是否处理了 */
+function closeTopLayer(){
+  var order = ['yiyanMask','settingsMask','aboutMask','reviewMask'];
+  for(var i=0;i<order.length;i++){
+    if(layerOpen(order[i])){ closeLayer(order[i]); return true; }
+  }
+  return false;
+}
+function openSettings(trigger){ openLayer('settingsMask', trigger); }
+function closeSettings(){ closeLayer('settingsMask'); }
+
+/* ---------- 事件绑定 ---------- */
+function bind(){
+  // 单窗口即时渲染：scroll 不冒泡，用捕获阶段统一把 textarea 的滚动同步给镜像层，
+  // 覆盖 composer / dock / 动态创建的 inline editor 三套输入。
+  document.addEventListener('scroll', function(e){
+    if(e.target && e.target.classList && e.target.classList.contains('lv-input')) syncLiveScroll(e.target);
+  }, true);
+  // 输入法组合期兜底（捕获阶段，覆盖动态 inline editor）：组合时显示原生文字，
+  // 组合结束后恢复镜像层并再渲染一次，保证上屏文本即时着色。
+  document.addEventListener('compositionstart', function(e){
+    if(e.target && e.target.classList && e.target.classList.contains('lv-input')) document.body.classList.add('ime-on');
+  }, true);
+  document.addEventListener('compositionend', function(e){
+    if(!e.target || !e.target.classList || !e.target.classList.contains('lv-input')) return;
+    document.body.classList.remove('ime-on');
+    var wrap = e.target.parentNode;
+    var box = wrap && wrap.querySelector ? wrap.querySelector('.lv-render') : null;
+    if(box) renderMdPreview(e.target, box);
+  }, true);
+  // 全局 Markdown 渲染开关：读持久化状态（默认开），同步按钮态、栏内预览与全站渲染
+  try{ mdEnabled = localStorage.getItem('leaf-md') !== '0'; }catch(e){ mdEnabled = true; }
+  syncMdUI();
+
+  // ---- FAB：点击唤出输入面板；按住向上推超过阈值则触发「一言」彩蛋 ----
+  var fabSwipe = { x:0, y:0, tracking:false, swiped:false };
+  var FAB_SWIPE_TH = 44, fabSwallowClickUntil = 0;
+  function fabDown(x, y){ fabSwipe.x=x; fabSwipe.y=y; fabSwipe.tracking=true; fabSwipe.swiped=false; }
+  function fabMove(x, y, ev){
+    if(!fabSwipe.tracking) return;
+    var dy = fabSwipe.y - y, dx = x - fabSwipe.x;
+    if(dy > 6 && ev && ev.cancelable) ev.preventDefault();      // 有上滑趋势就别让页面跟着滚
+    if(dy > FAB_SWIPE_TH && dy > Math.abs(dx)*1.4) fabSwipe.swiped = true;
+  }
+  function fabUp(){
+    if(!fabSwipe.tracking) return false;
+    var fired = fabSwipe.swiped;
+    fabSwipe.tracking=false; fabSwipe.swiped=false;
+    if(fired){
+      fabSwallowClickUntil = Date.now() + 500;                  // 吞掉合成 click，别弹出输入面板盖住彩蛋
+      tryYiyan();
+    }
+    return fired;
+  }
+  var fabEl = $('fabBtn');
+  fabEl.addEventListener('touchstart', function(e){ var t=e.changedTouches[0]; fabDown(t.clientX,t.clientY); }, {passive:true});
+  fabEl.addEventListener('touchmove', function(e){ var t=e.changedTouches[0]; fabMove(t.clientX,t.clientY,e); }, {passive:false});
+  fabEl.addEventListener('touchend', function(){ fabUp(); }, {passive:true});
+  fabEl.addEventListener('touchcancel', function(){ fabSwipe.tracking=false; fabSwipe.swiped=false; }, {passive:true});
+  fabEl.addEventListener('mousedown', function(e){ if(e.button===0) fabDown(e.clientX,e.clientY); });
+  document.addEventListener('mousemove', function(e){ fabMove(e.clientX,e.clientY); });
+  document.addEventListener('mouseup', function(){ fabUp(); });
+  fabEl.onclick = function(){ if(Date.now() < fabSwallowClickUntil){ fabSwallowClickUntil=0; return; } expandQuick(); };
+
+  // ---- 三端输入：Pad / 电脑常驻 composer、手机底部 dock ----
+  $('cpSend').onclick = submitComposer;
+  $('cpInput').addEventListener('input', function(){ autoGrow(this, window.innerHeight*0.38); renderMdPreview(this, $('cpPreview')); });
+  $('cpInput').addEventListener('scroll', function(){ syncLiveScroll(this); });
+  $('cpInput').addEventListener('focus', function(){ autoGrow(this, window.innerHeight*0.38); });
+  $('cpFmt').addEventListener('click', function(e){
+    var m = e.target.closest('[data-md]');
+    if(m){ e.stopPropagation(); toggleMd(); return; }
+    var b = e.target.closest('[data-fmt]');
+    if(b) applyFmt($('cpInput'), b.dataset.fmt);
+  });
+  $('qiInput').addEventListener('focus', function(){
+    $('quickInput').classList.add('expanded');
+    document.body.classList.add('dock-open');
+    autoGrow(this, window.innerHeight*0.26);
+    syncDockPadding();
+    syncDockToViewport();
+  });
+  $('qiInput').addEventListener('input', function(){
+    autoGrow(this, window.innerHeight*0.26);
+    renderMdPreview(this, $('qiPreview'));
+    syncDockPadding();
+  });
+  $('qiInput').addEventListener('scroll', function(){ syncLiveScroll(this); });
+  // 回车即存，Shift+Enter 换行；stopPropagation 避免与全局 Ctrl/⌘+Enter 重复提交
+  $('qiInput').addEventListener('keydown', function(e){
+    if(e.key!=='Enter' || e.shiftKey) return;
+    e.preventDefault(); e.stopPropagation(); submitQuick();
+  });
+  $('qiFmt').addEventListener('click', function(e){
+    var m = e.target.closest('[data-md]');
+    if(m){ e.stopPropagation(); toggleMd(); return; }
+    var b = e.target.closest('[data-fmt]');
+    if(b) applyFmt($('qiInput'), b.dataset.fmt);
+  });
+  $('qiSend').onclick = submitQuick;
+  $('qiCancel').onclick = collapseQuick;
+  $('auxImgInput').addEventListener('change', function(e){
+    var file = e.target.files[0];
+    if(!file || !imgTarget) return;
+    var reader = new FileReader(), ta = imgTarget;
+    reader.onload = function(){
+      insertAtCursor(ta, '\n![图片](' + reader.result + ')\n');
+      autoGrow(ta, window.innerHeight*0.52);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = ''; imgTarget = null;
+  });
+
+  // 彩蛋触发口：手机端 FAB 上滑，桌面 / Pad 无 FAB → 双击或长按住纯文字 Logo
+  // （作者拍板：绝不为彩蛋在桌面端专门塞一颗 FAB，那里用现成的 Logo 入口）
+  $('headerLogo').addEventListener('dblclick', function(){ tryYiyan(); });
+  var logoPressTimer = null, logoLongPressed = false;
+  $('headerLogo').addEventListener('pointerdown', function(){
+    logoLongPressed = false;
+    logoPressTimer = setTimeout(function(){ logoLongPressed = true; tryYiyan(); logoPressTimer = null; }, 600);
+  });
+  ['pointerup','pointercancel'].forEach(function(evt){
+    $('headerLogo').addEventListener(evt, function(){ if(logoPressTimer){ clearTimeout(logoPressTimer); logoPressTimer = null; } });
+  });
+
+  // 汉堡菜单（长按 Logo 后紧随的那次点击不算开侧栏，避免误触）
+  $('menuToggle').onclick = function(){ if(logoLongPressed){ logoLongPressed = false; return; } toggleSidebar(); };
+  // 桌面端侧栏收起 / 展开开关（仅桌面可见；手机不显示，由汉堡抽屉负责）。
+  // 260ms 锁：宽度归零有过渡，连点时后一次会落在「正在收起的侧栏」上，读起来像过于灵敏。
+  $('sidebarToggle').onclick = function(e){
+    e.stopPropagation();
+    if(this._lock) return;
+    var btn = this; btn._lock = true;
+    setTimeout(function(){ btn._lock = false; }, 260);
+    toggleSidebarCollapsed();
+  };
+
+  // 侧栏导航（正确管理 active 状态）
+  $('navAll').onclick = function(){ view='all'; activeTag=null; updateNavState(); closeSidebarMobile(); refresh(); };
+  $('navReview').onclick = function(){ view='all'; activeTag=null; updateNavState(); closeSidebarMobile(); openReview(this); };
+  $('navTrash').onclick = function(){ view='trash'; activeTag=null; updateNavState(); closeSidebarMobile(); refresh(); };
+
+  // 搜索：顶栏图标仍是锚定浮层；侧栏改成真输入框，就地筛选（详见上方 .search-field 注释）
+  var searchTimer, sideTimer;
+  function applySearch(v){
+    searchTerm = (v || '').trim();
+    renderList();
+    updateSearchState(v || '');
+  }
+  $('headerSearch').onclick = function(e){ e.stopPropagation(); openSearch(this); };
+  $('sideSearch').addEventListener('input', function(){
+    var v = this.value;
+    updateSearchState(v);                     // 立刻反映清空钮 / 顶栏图标状态
+    clearTimeout(sideTimer);
+    sideTimer = setTimeout(function(){ applySearch(v); }, 120);
+  });
+  $('sideSearch').addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){
+      e.preventDefault();
+      clearTimeout(sideTimer);
+      applySearch(this.value);
+      this.blur();
+      if(window.innerWidth <= 820) closeSidebar();   // 手机上收抽屉，让结果露出来
+    } else if(e.key === 'Escape'){
+      e.preventDefault();
+      this.value = ''; applySearch('');
+      closeSidebarMobile();
+    }
+  });
+  $('sideSearchClear').onclick = function(){
+    $('sideSearch').value = '';
+    applySearch('');
+    $('sideSearch').focus();
+  };
+  $('searchInput').oninput = function(e){
+    var v = e.target.value;
+    updateSearchState(v);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function(){ searchTerm = v.trim(); renderList(); updateSearchState(v); }, 120);
+  };
+  $('searchInput').onkeydown = function(e){
+    if(e.key === 'Escape'){ e.preventDefault(); closeSearch(); }
+  };
+  $('searchClear').onclick = function(){
+    $('searchInput').value = '';
+    updateSearchState('');
+    searchTerm = '';
+    renderList();
+    $('searchInput').focus();
+  };
+  // 点空白处统一收层：
+  //   · 搜索浮层 → 收起，但保留筛选结果（点卡片看内容不会把检索状态清掉）
+  //   · FAB 输入坞 → 收起（作者 2026-11-10 要求：不该只能靠「取消」退出）
+  document.addEventListener('pointerdown', function(e){
+    var t = e.target;
+    var pop = $('searchPop');
+    if(pop.classList.contains('open')){
+      var onTrigger = t.closest && (t.closest('#headerSearch') || t.closest('#searchField'));
+      if(!pop.contains(t) && !onTrigger) closeSearch();
+    }
+    if(document.body.classList.contains('dock-open')){
+      var keep = t.closest && t.closest('#quickInput, #fabBtn, input[type="file"], .modal-mask.open, .editor.open, .yiyan-mask.open');
+      if(!keep) collapseQuick();
+    }
+  }, true);
+
+  // 全屏编辑器
+  $('edImg').onclick = function(){ $('edImgInput').click(); };
+  $('edImgInput').onchange = function(e){
+    var file = e.target.files[0]; if(!file) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      var ta = $('edInput'), token = '\n![图片](' + reader.result + ')\n', pos = ta.selectionStart || ta.value.length;
+      ta.value = ta.value.slice(0,pos) + token + ta.value.slice(pos); ta.dispatchEvent(new InputEvent('input', {bubbles:true})); ta.focus();
+    };
+    reader.readAsDataURL(file); e.target.value='';
+  };
+  $('edCancel').onclick = closeEditor;
+  $('edSave').onclick = saveCard;
+  $('editorMask').onclick = closeEditor;
+  // 点编辑器面板内的空白处（非输入框/按钮/工具）也能关闭
+  $('editor').addEventListener('click', function(e){
+    var t = e.target;
+    if(t.closest('.ed-tools') || t.closest('.ed-btn') || t.closest('.ed-close') || t.closest('.ed-title')
+       || t.id==='edInput' || t.id==='edPreview' || t.id==='edImgInput') return;
+    closeEditor();
+  });
+  $('edInput').addEventListener('input', function(e){ dirty = true; try{ $('edPreview').innerHTML = parseMarkdown(e.target.value || ''); }catch(err){ console.error('[Leaf] 预览失败:', err); $('edPreview').textContent = e.target.value; } });
+  $('modeTab').querySelectorAll('button').forEach(function(b){ b.onclick = function(){ setMode(b.dataset.mode); }; });
+
+  // 编辑器工具栏（你已定下的功能）：Markdown 开关 + 模板插入
+  $('mdToggle').onclick = toggleMd;   // 与新版编辑栏共用一个开关入口
+  $('fmtHash').onclick = function(){ insertAtCursor($('edInput'), '#'); };
+  $('fmtBold').onclick = function(){ toggleSelectionWrap($('edInput'), '**'); };
+  $('fmtList').onclick = function(){ insertAtCursor($('edInput'), '- '); };
+  $('fmtImg').onclick = function(){ $('edImgInput').click(); };
+  updateMdState();
+
+  // 键盘快捷键
+  document.addEventListener('keydown', function(e){
+    if($('editor').classList.contains('open')){
+      if((e.ctrlKey||e.metaKey) && e.key==='Enter'){ e.preventDefault(); saveCard(); }
+      else if(e.key==='Escape'){ e.preventDefault(); closeEditor(); }
+      return;
+    }
+    var ae = document.activeElement;
+    // Ctrl/⌘ K：随处唤起搜索浮层（锚在顶栏图标）；输入框里也拦，避免浏览器抢焦点
+    if((e.ctrlKey||e.metaKey) && (e.key === 'k' || e.key === 'K')){
+      e.preventDefault();
+      openSearch($('headerSearch'));
+      return;
+    }
+    if((e.ctrlKey||e.metaKey) && e.key==='Enter'){
+      if(ae === $('cpInput')){ e.preventDefault(); submitComposer(); return; }
+      if(ae === $('qiInput')){ e.preventDefault(); submitQuick(); return; }
+      if(inlineCardId && ae && ae.classList.contains('il-input')){ e.preventDefault(); saveInline(); return; }
+    }
+    if(e.key==='Escape'){
+      if($('searchPop').classList.contains('open')){ e.preventDefault(); closeSearch(); return; }
+      if(inlineCardId){ e.preventDefault(); closeInlineEditor(); return; }
+      if($('quickInput').classList.contains('expanded')){ e.preventDefault(); collapseQuick(); return; }
+      if($('sidebar').classList.contains('open')){ e.preventDefault(); closeSidebar(); return; }
+      if(closeTopLayer()){ e.preventDefault(); return; }
+    }
+  });
+
+  // 卡片交互
+  var tapState = { id:null, t:0, pre:false };   // 单击/双击判定（见下方 click 分支）
+  // 悬浮收起钮按下的静默窗：钮一收就 display:none，同一指的第二次落点会掉到下面的卡片上，
+  // 于是「连点两下收起」被读成「单击卡片 → 再双击进编辑」。窗口期内一律不认卡片点击。
+  var collapseGuard = 0;
+  $('list').addEventListener('click', function(e){
+    if(typeof cardSwipe !== 'undefined' && cardSwipe.fired){ cardSwipe.fired = false; return; }
+    if(Date.now() < collapseGuard) return;
+    // 就地编辑态：面板内点击由 inline-editor 自己处理，别再触发卡片展开/编辑
+    if(e.target.closest('.inline-editor') || e.target.closest('.card.editing')) return;
+    var actEl = e.target.closest('[data-act]');
+    // 触屏合成 click 的 target 偶尔漂到 .card / #list 祖先；按落点坐标再找一次按钮，
+    // 避免「点恢复却打开就地编辑器」。滑动后由上面的 cardSwipe.fired 先拦掉。
+    if(!actEl && typeof e.clientX === 'number'){
+      var hitEl = document.elementFromPoint(e.clientX, e.clientY);
+      if(hitEl && hitEl.closest) actEl = hitEl.closest('[data-act]');
+    }
+    if(actEl){ e.stopPropagation(); runCardAction(actEl.dataset.act, actEl.dataset.id); return; }
+    if(e.target.classList.contains('expand')){ e.stopPropagation(); toggleExpand(e.target.closest('.card')); return; }
+    if(e.target.closest('.meta-menu')){
+      e.stopPropagation();
+      revealCardMenu(e.target.closest('.meta-menu'));
+      return;
+    }
+    // 任何按钮 / 表单控件都不算「点卡片本体」：钮上的一次点击不该被读成展开或双击
+    if(e.target.closest('button, input, textarea, select, a, .inline-editor')) return;
+    /* 点卡片本体（2026-11-10 作者改版）：单击 = 展开 / 收起；双击 = 进入就地编辑。
+       单击立即响应，不为了「等双击」挂 250ms 延迟——那种滞后每点一次都要付一次。
+       双击靠 340ms 内同一张卡片的第二次 click 判定，不用原生 dblclick：iOS Safari 的
+       双指/双击语义不可靠（会先被判定成缩放），touch 端只有 click 是稳的。
+       进编辑前把第一次点击造成的展开还原，避免关掉编辑器后卡片莫名停在展开态。 */
+    var cardEl = e.target.closest('.card');
+    if(!cardEl) return;
+    if(cardEl.classList.contains('editing')) return;
+    var bodyEl = cardEl.querySelector('.body');
+    var wasExpanded = bodyEl ? bodyEl.classList.contains('expanded') : false;
+    var now = Date.now();
+    if(tapState.id === cardEl.dataset.id && now - tapState.t < 340){
+      var id = cardEl.dataset.id, pre = tapState.pre;
+      tapState.id = null; tapState.t = 0;
+      if(bodyEl && bodyEl.classList.contains('expanded') !== pre) toggleExpand(cardEl);
+      openInlineEditor(id);
+      return;
+    }
+    tapState.id = cardEl.dataset.id; tapState.t = now; tapState.pre = wasExpanded;
+    toggleExpand(cardEl);
+  });
+
+  // 悬浮收起钮：收起 → 把卡片带回视口顶部
+  $('cardCollapse').addEventListener('click', function(e){
+    e.stopPropagation();
+    collapseGuard = Date.now() + 400;      // 见上方 collapseGuard 注释
+    var card = this._card || document.querySelector('#list .card .body.expanded');
+    if(card && card.closest) card = card.closest('.card');
+    if(!card) return;
+    toggleExpand(card);
+    var st = $('stream');
+    var top = card.getBoundingClientRect().top + st.scrollTop - 76;
+    try{ st.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); }
+    catch(err){ st.scrollTop = Math.max(0, top); }
+  });
+  // 展开/收起改变高度，滚动时判断这颗钮该不该在
+  $('stream').addEventListener('scroll', updateCollapseBtn, { passive: true });
+  window.addEventListener('resize', function(){
+    updateCollapseBtn();
+    if($('searchPop').classList.contains('open')) placeSearchPop($('searchPop')._trigger);
+  });
+
+  // 卡片滑动手势：主页右滑置顶 / 取消置顶、左滑删除；回收站右滑恢复 / 左滑彻底删除。
+  // 三端统一为「右滑建设性、左滑破坏性」；touch 与桌面鼠标拖动共用同一套状态、方向与文案。
+  var cardSwipe = { el:null, face:null, startX:0, startY:0, dx:0, tracking:false, fired:false, lpTimer:null };
+  function swipeStart(x, y, target, edgeGuard){
+    // 每次新手势先清掉上一次可能残留的"吞点击"标记，否则第一次点按钮会被误吞
+    cardSwipe.fired = false; cardSwipe.tracking = false;
+    if($('sidebar').classList.contains('open')) return false;
+    if(edgeGuard && x <= 60) return false;                 // 手机左缘留给侧栏手势
+    var t = target;
+    if(!t || !t.closest) return false;
+    /* 就地编辑态与表单控件一律不接管手势：listMouseStart 会在 mousedown 上
+       preventDefault()，一旦命中 textarea，浏览器就无法把光标落到点击处、也无法拖选，
+       长文档打开后光标便永远锁在末尾。touch 端同理，同一套排除三端生效。 */
+    if(t.closest('[data-act]') || t.closest('.meta-menu') || t.closest('.expand') || t.closest('button')
+       || t.closest('.inline-editor') || t.closest('.card.editing')
+       || t.closest('textarea, input, select, [contenteditable]')) return false;
+    var card = t.closest('.card');
+    if(!card) return false;
+    cardSwipe.el = card;
+    cardSwipe.face = card.querySelector('.card-face');
+    cardSwipe.startX = x; cardSwipe.startY = y;
+    cardSwipe.dx = 0; cardSwipe.tracking = true;
+    return true;
+  }
+  function swipeMove(x, y, ev){
+    if(!cardSwipe.tracking) return;
+    var dx = x - cardSwipe.startX, dy = y - cardSwipe.startY;
+    if(Math.abs(dy) > Math.abs(dx) * 1.5){ cardSwipe.tracking = false; clearTimeout(cardSwipe.lpTimer); listSwipeReset(); return; } // 竖向滚动优先
+    if(Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(cardSwipe.lpTimer);
+    if(ev && ev.cancelable) ev.preventDefault();
+    cardSwipe.dx = Math.max(-180, Math.min(180, dx));
+    cardSwipe.face.classList.add('swiping');
+    cardSwipe.face.style.transform = 'translateX('+cardSwipe.dx+'px)';
+    if(view === 'trash'){
+      cardSwipe.el.classList.toggle('tint-restore', cardSwipe.dx > 0); // 右滑=恢复（提示在左侧）
+      cardSwipe.el.classList.toggle('tint-purge', cardSwipe.dx < 0);   // 左滑=彻底删除（提示在右侧）
+    } else {
+      cardSwipe.el.classList.toggle('tint-pin', cardSwipe.dx > 0);
+      cardSwipe.el.classList.toggle('tint-del', cardSwipe.dx < 0);
+    }
+  }
+  function swipeEnd(){
+    clearTimeout(cardSwipe.lpTimer);
+    if(!cardSwipe.tracking) return;
+    cardSwipe.tracking = false;
+    var dx = cardSwipe.dx;
+    cardSwipe.face.classList.remove('swiping');
+    var actionT = Math.min(window.innerWidth * 0.28, 120);
+    if(Math.abs(dx) >= actionT){
+      var id = cardSwipe.el.dataset.id;
+      cardSwipe.fired = true;                              // 吞掉随后可能的 click
+      listSwipeReset();
+      if(view === 'trash'){
+        if(dx > 0) restoreCard(id); else delCard(id, true);  // 右滑=恢复，左滑=彻底删除
+      } else {
+        if(dx > 0) togglePin(id); else delCard(id, false);   // 右滑=置顶/取消置顶，左滑=软删进回收站
+      }
+    } else {
+      if(Math.abs(dx) > 8) cardSwipe.fired = true;         // 拖动过则吞点击
+      listSwipeReset();
+    }
+  }
+  function listSwipeReset(){
+    if(cardSwipe.face) cardSwipe.face.style.transform = '';
+    if(cardSwipe.el) cardSwipe.el.classList.remove('tint-pin','tint-del','tint-purge','tint-restore');
+    cardSwipe.el = null; cardSwipe.face = null; cardSwipe.dx = 0;
+  }
+  function listTouchStart(e){
+    if(window.innerWidth > 820) return;
+    var t = e.touches[0]; if(!t) return;
+    swipeStart(t.clientX, t.clientY, e.target, true);
+  }
+  function listTouchMove(e){
+    var t = e.touches[0]; if(!t) return;
+    swipeMove(t.clientX, t.clientY, e);
+  }
+  function listTouchEnd(){ swipeEnd(); }
+  // 桌面 / Pad：鼠标拖动复用同一套方向与提示，避免只在触屏能看到文案。
+  // 仅在大屏启用（iOS 12 无 pointer 事件，这里也不用 pointer，纯 mouse，旧设备不受影响）。
+  function listMouseStart(e){
+    if(window.innerWidth <= 820 || e.button !== 0) return;
+    if(swipeStart(e.clientX, e.clientY, e.target, false) && e.cancelable) e.preventDefault();
+  }
+  function listMouseMove(e){ if(window.innerWidth > 820) swipeMove(e.clientX, e.clientY, e); }
+  function listMouseEnd(){ if(window.innerWidth > 820) swipeEnd(); }
+  $('list').addEventListener('mousedown', listMouseStart, { passive:false });
+  document.addEventListener('mousemove', listMouseMove, { passive:false });
+  document.addEventListener('mouseup', listMouseEnd, { passive:true });
+  $('list').addEventListener('touchstart', listTouchStart, { passive:true });
+  $('list').addEventListener('touchmove', listTouchMove, { passive:false });
+  $('list').addEventListener('touchend', listTouchEnd, { passive:true });
+  $('list').addEventListener('touchcancel', function(){ clearTimeout(cardSwipe.lpTimer); cardSwipe.tracking = false; listSwipeReset(); }, { passive:true });
+
+  // 标签点击
+  $('tagList').addEventListener('click', function(e){
+    var btn = e.target.closest('.tag-move button');
+    if(btn){ e.stopPropagation(); reorderTag(parseInt(btn.dataset.idx,10), btn.dataset.dir); return; }
+    if(tagSortMode) return; // 排序模式下点标签名不触发筛选
+    var item = e.target.closest('[data-tag]');
+    if(!item) return;
+    activeTag = activeTag===item.dataset.tag ? null : item.dataset.tag;
+    view='all'; updateNavState(); closeSidebarMobile(); renderTags(); renderList();
+  });
+  // 标签顺序调节：进入/退出排序模式
+  $('tagSortBtn').onclick = function(){
+    tagSortMode = !tagSortMode;
+    $('tagSortBtn').classList.toggle('active', tagSortMode);
+    $('tagList').classList.toggle('sort-mode', tagSortMode);
+    renderTags();
+    toast(tagSortMode ? '点击 ↑/↓ 调整顺序' : '已保存标签顺序');
+  };
+
+  // 外观 / 深色模式切换
+  $('themeSystem').onclick = function(){ setTheme('system'); };
+  $('themeLight').onclick = function(){ setTheme('light'); };
+  $('themeDark').onclick = function(){ setTheme('dark'); };
+
+  // 设置弹窗（从侧栏底部触发 → 方向跟随：左侧）
+  $('sideSettingsBtn').onclick = function(){ openSettings(this); closeSidebarMobile(); };
+  // 关于弹窗：侧栏底部版本行触发 → 方向跟随左侧；设置内「关于」为嵌套触发，沿用设置面板锚点
+  $('sideAboutBtn').onclick = function(){ openLayer('aboutMask', this); closeSidebarMobile(); };
+  $('settingsClose').onclick = function(){ closeSettings(); };
+  $('settingsMask').onclick = function(e){ if(e.target===$('settingsMask')) closeSettings(); };
+  $('setPdf').onclick = function(){ exportPDF(); closeSettings(); };
+  $('setDocx').onclick = function(){ exportDocx(); closeSettings(); };
+  $('setPng').onclick = function(){ exportImage(); closeSettings(); };
+  $('setJson').onclick = function(){ exportJSON(); closeSettings(); };
+  $('setMdExport').onclick = function(){ exportMarkdown(); closeSettings(); };
+  $('setImport').onclick = function(){ var inp = document.createElement('input'); inp.type='file'; inp.accept='.json,application/json'; inp.onchange = function(){ if(inp.files[0]) importJSON(inp.files[0]); }; inp.click(); };
+  $('setMdImport').onclick = function(){ var inp = document.createElement('input'); inp.type='file'; inp.accept='.md,text/markdown'; inp.onchange = function(){ if(inp.files[0]) importMarkdown(inp.files[0]); }; inp.click(); };
+  $('setAbout').onclick = function(){ openLayer('aboutMask', this); };
+
+  // 关于页
+  $('aboutClose').onclick = function(){ closeLayer('aboutMask'); };
+  $('aboutMask').onclick = function(e){ if(e.target===$('aboutMask')) closeLayer('aboutMask'); };
+
+  // 回顾
+  $('reviewNext').onclick = showRandomReview;
+  $('reviewClose').onclick = closeReview;
+  $('reviewMask').onclick = function(e){ if(e.target===$('reviewMask')) closeReview(); };
+
+  // 一言
+  $('yiyanMask').onclick = function(){ closeLayer('yiyanMask'); };
+
+  // 侧栏遮罩
+  $('sidebarMask').onclick = function(){ closeSidebar(); };
+
+  // 编辑器下拉关闭手势（仅从工具栏/手柄区域下拉，阈值 80px）
+  var edDrag = { y:0, x:0, dy:0, track:false, moved:false };
+  function edDragStart(e){
+    if(!$('editor').classList.contains('open')) return;
+    if(!e.target.closest('.ed-bar')) return;
+    edDrag.y = e.touches[0].clientY; edDrag.x = e.touches[0].clientX;
+    edDrag.dy = 0; edDrag.track = true; edDrag.moved = false;
+  }
+  function edDragMove(e){
+    if(!edDrag.track) return;
+    var dy = e.touches[0].clientY - edDrag.y, dx = e.touches[0].clientX - edDrag.x;
+    if(!edDrag.moved){
+      if(Math.abs(dy) < 8 && Math.abs(dx) < 8) return; // 视为点击，不接管
+      edDrag.moved = true;
+      if(dy <= 0){ edDrag.track = false; return; }      // 向上不接管
+    }
+    if(dy <= 0){ $('editor').style.transform = ''; $('editorMask').style.opacity = ''; return; }
+    edDrag.dy = dy;
+    $('editor').style.transform = 'translateY(' + dy + 'px)';
+    $('editorMask').style.opacity = String(1 - Math.min(dy / 160, 1));
+  }
+  function edDragEnd(){
+    if(!edDrag.track && !edDrag.moved) return;
+    edDrag.track = false;
+    if(edDrag.dy >= 80){ closeEditor(); }
+    else { $('editor').style.transform = ''; $('editorMask').style.opacity = ''; }
+  }
+  $('editor').addEventListener('touchstart', edDragStart, { passive:true });
+  $('editor').addEventListener('touchmove', edDragMove, { passive:true });
+  $('editor').addEventListener('touchend', edDragEnd, { passive:true });
+  $('editor').addEventListener('touchcancel', edDragEnd, { passive:true });
+
+  // 左缘右滑展开 / 左滑收起（三端统一：桌面不接管）
+  document.addEventListener('touchstart', handleTouchStart, { passive: false });
+  document.addEventListener('touchmove', handleTouchMove, { passive: false });
+  document.addEventListener('touchend', handleTouchEnd, { passive: true });
+  document.addEventListener('touchcancel', function(){ swipeState.tracking = false; resetSwipe(); }, { passive: true });
+  // 异常场景：旋转 / 分屏 / resize 时清掉手势期 inline 残留，避免状态卡死
+  window.addEventListener('resize', function(){ clearSwipeInline(); });
+}
+/* toggleSidebar / closeSidebarMobile 已在侧栏手势区块统一定义（三端共用 setSidebar） */
+
+/* ---------- Service Worker 注册 ---------- */
+function registerSW(){
+  if(!('serviceWorker' in navigator)) return;
+  if(!location.protocol || location.protocol === 'file:'){ console.log('[Leaf] SW skipped (file:// 不支持离线缓存)'); return; }
+  navigator.serviceWorker.register('./sw.js', {scope:'./'}).then(function(){
+    console.log('[Leaf] SW registered');
+  }).catch(function(err){
+    console.log('[Leaf] SW skipped:', err.message);
+  });
+}
+
+/* ---------- 启动 ---------- */
+(async function init(){
+  bind();
+  ASB.init();               // 统一滚动条：绑定六个可滚动面板
+  updateSidebarToggle();   // 桌面开关图标初始化（‹ 收起）
+  updateSearchState();     // 搜索入口/提示的初始态（有词才显示关键词）
+  document.body.style.setProperty('--sbp', '0');
+  registerSW();
+  try{ await openDB(); }catch(e){ alert('无法打开本地数据库：'+e.message); return; }
+  await refresh();
+})();
+</script>
+</body>
+</html>
