@@ -1,0 +1,36 @@
+# 构建工具链（便携下载，体积巨大，绝不入库）
+.tools/
+jdk*/
+android-sdk/
+*.zip
+
+# Node / Capacitor
+node_modules/
+package-lock.json
+platforms/android/.gradle/
+platforms/android/build/
+platforms/android/app/build/
+platforms/android/local.properties
+platforms/android/.idea/
+
+# Gradle
+.gradle/
+*.iml
+local.properties
+
+# 构建产物（APK / MSIX 走 Release 单独发，不进仓库）
+*.apk
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.cer
+*.pfx
+dist/
+build/
+out/
+
+# 临时工作目录
+.tmp-work/
+.DS_Store
+Thumbs.db
