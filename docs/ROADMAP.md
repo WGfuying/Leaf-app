@@ -4,10 +4,16 @@
 
 ## Phase A · Android APK demo
 
-- [ ] 便携 JDK 17 + Android SDK 落地（工作区 `.tmp-work`，不污染系统）
-- [ ] Capacitor 初始化 Android 壳，注入 Leaf-main 完整资源（index.html / 图标 / manifest / sw / About 图）
+- [x] 便携 JDK + Android SDK 落地（纯英文路径 `D:\leaf-apk-build`，不污染系统/工作区）
+- [x] Capacitor 9.2.0 初始化 Android 壳，注入 Leaf-main 完整资源（index.html / 图标 / manifest / sw / About 图）
 - [ ] Gradle 构建 debug APK，验证包结构与离线加载
 - [ ] APK 交付到工作区 `apk-output/`
+
+### 踩坑记录（工程留痕）
+
+1. **中文/空格路径**：工作区 `D:\WorkBuddy 项目工作空间\...` 里的 `.bat` 脚本会截断路径 → 工具链挪到纯英文 `D:\leaf-apk-build`
+2. **Gradle 分发包下载超时**：`services.gradle.org` 10s 超时 → 腾讯镜像下载 + 手动放进 wrapper 缓存
+3. **Java 版本**：Capacitor 9 要 Java 21，JDK 17 报「无效的源发行版：21」→ 换 JDK 21
 
 ## Phase B · Windows 桌面端调研
 
